@@ -27,12 +27,22 @@ class Brain {
   say(s) { this.label = s; }
 
   /* --- 이동 도우미 --- */
-  moveTo(p, maxSpeed, arrive = 0.06) {
+  moveTo(p, maxSpeed, arrive = 0.06, base = 0) { // base: 목표가 움직이는 속도(주인 걷는 속도)
     const d = this.dog, dx = p.x - d.pos.x, dz = p.z - d.pos.z, dist = Math.hypot(dx, dz);
-    if (dist > 0.01) this.D.yaw = Math.atan2(dx, dz);
-    this.D.speed = dist < arrive ? 0 : Math.min(maxSpeed, dist * 2.4 + 0.06);
+    if (dist > 0.01) this.D.yaw = Math.atan2(dx, dz) + this.aroundOwner(dx / dist, dz / dist, dist);
+    this.D.speed = dist < arrive && base < 0.1 ? 0 : Math.min(maxSpeed, base + dist * 2.4 + 0.06);
     this.D.face = false;
     return dist;
+  }
+  // 가는 길에 주인 발이 있으면 옆으로 돌아서 감 (발에 막혀 뒤에 갇히지 않게)
+  aroundOwner(dirx, dirz, dist) {
+    const O = this.ctx.O, d = this.dog, ox = O.pos.x - d.pos.x, oz = O.pos.z - d.pos.z, od = Math.hypot(ox, oz);
+    if (od > 1.0) return 0;
+    const along = ox * dirx + oz * dirz; if (along < -0.05 || along > dist + 0.2) return 0;
+    const cr = dirx * oz - dirz * ox, clear = 0.48;
+    if (Math.abs(cr) >= clear) return 0;
+    const sgn = Math.abs(cr) < 0.02 ? -this.side : Math.sign(cr);
+    return sgn * (1 - Math.abs(cr) / clear) * 1.25;
   }
   hold(face) {
     this.D.speed = 0;
@@ -40,7 +50,7 @@ class Brain {
     else this.D.face = false;
   }
   reach() { // 리드줄이 허락하는 수평 반경
-    const O = this.ctx.O, L = this.ctx.leash.len, dy = O.hand.y - (this.dog.pos.y + this.dog.collarLocal.y);
+    const O = this.ctx.O, L = this.ctx.leash.len, dy = O.grip.y - (this.dog.pos.y + this.dog.collarLocal.y);
     return Math.sqrt(Math.max(L * L - dy * dy, 0.09));
   }
   frontOfOwner(dist) { const O = this.ctx.O; return _b2.copy(O.pos).addScaledVector(O.fwd, dist); }
@@ -65,9 +75,9 @@ class Brain {
     if (od < minD && od > 1e-4) { d.pos.x = O.pos.x + ox / od * minD; d.pos.z = O.pos.z + oz / od * minD; }
     // 리드줄 제약
     _bc.copy(d.collarLocal).applyAxisAngle(UP, d.yaw).add(d.pos);
-    const L = this.ctx.leash.len, dy = _bc.y - O.hand.y;
+    const L = this.ctx.leash.len, dy = _bc.y - O.grip.y;
     const maxH = Math.sqrt(Math.max(L * L - dy * dy, 0.04));
-    const hx = _bc.x - O.hand.x, hz = _bc.z - O.hand.z, hd = Math.hypot(hx, hz);
+    const hx = _bc.x - O.grip.x, hz = _bc.z - O.grip.z, hd = Math.hypot(hx, hz);
     this.taut = hd / maxH;
     if (hd > maxH && this.state !== 'menu') { const k = maxH / hd - 1; d.pos.x += hx * k; d.pos.z += hz * k; }
     d.pos.y = damp(d.pos.y, map.heightAt(d.pos.x, d.pos.z), 14, dt);
@@ -79,6 +89,20 @@ class Brain {
     const tautNow = this.taut > 0.995 && this.state !== 'menu';
     if (tautNow && !this.wasTaut && this.hapT < 0) { this.ctx.haptic?.(22); this.hapT = 0.5; }
     this.wasTaut = tautNow;
+  }
+
+  // 주인이 바라보는 쪽(카메라 시야) 부채꼴 안에서 탐색 지점 고르기
+  pickFront(R) {
+    const O = this.ctx.O, map = this.ctx.terrain, fy = Math.atan2(O.face.x, O.face.z);
+    for (let i = 0; i < 16; i++) {
+      const a = fy + rand(-0.75, 0.75) * (i < 10 ? 1 : 1.8), dd = rand(0.55, R);
+      const x = O.pos.x + Math.sin(a) * dd, z = O.pos.z + Math.cos(a) * dd;
+      const c = map.cellAt(x, z, false);
+      if (c && c.block) continue;
+      if (!map.flat && i < 12 && !(c && c.walk)) continue;
+      return new V3(x, map.heightAt(x, z), z);
+    }
+    return map.randomWalkable(O.pos, R, O.pos, 0.4);
   }
 
   /* --- 냄새 지점 관리 --- */
@@ -184,14 +208,15 @@ Brain.prototype.S = {
     update(dt) {
       const O = this.ctx.O, d = this.dog, T = this.T, N = this.N;
       if (!O.walking && O.stillT > 0.7) return this.go('explore');
-      const ahead = 0.5 + T.pull * 0.55, right = _b1.set(-O.fwd.z, 0, O.fwd.x);
-      const target = this.frontOfOwner(ahead).addScaledVector(right, this.side * 0.3);
+      // 세로 화면 카메라 시야 안: 1m 안팎 앞, 옆으로는 살짝만
+      const ahead = 0.85 + T.pull * 0.35, right = _b1.set(-O.fwd.z, 0, O.fwd.x);
+      const target = this.frontOfOwner(ahead).addScaledVector(right, this.side * 0.13);
       const tx = target.x - d.pos.x, tz = target.z - d.pos.z;
       const along = tx * O.fwd.x + tz * O.fwd.z, lat = tx * right.x + tz * right.z;
       if (along < 0.25) {
         this.D.yaw = Math.atan2(O.fwd.x, O.fwd.z) - clamp(lat * 1.6, -0.6, 0.6);
         this.D.speed = clamp(O.speed + along * 1.6, 0, 3); this.D.face = false;
-      } else this.moveTo(target, clamp(O.speed * 1.1 + along * 1.8, 0.3, 3));
+      } else this.moveTo(target, clamp(O.speed * 1.15 + along * 2, 0.3, 3), 0.05, O.speed);
       // 표정
       d.wag(0.3 + N.excite * 0.35, 4 + N.excite * 3);
       this.st.catchUp -= dt;
@@ -207,16 +232,16 @@ Brain.prototype.S = {
       }
       // 걸으면서 바닥 냄새
       if (this.st.goSniff > 0) { this.st.goSniff -= dt; if (this.st.goSniff <= 0) d.sniffing(0); }
-      else if (this.cd.goSniff < 0) { this.cd.goSniff = rand(5, 12); this.st.goSniff = rand(0.8, 1.7); d.sniffing(0.75); }
+      else if (this.cd.goSniff < 0) { this.cd.goSniff = rand(4, 9); this.st.goSniff = rand(0.8, 1.8); d.sniffing(0.75); }
       // 냄새 지점 발견
-      if (this.st.catchUp <= 0 && N.sniff > 0.5) {
+      if (this.st.catchUp <= 0 && N.sniff > (O.walking ? 0.8 : 0.5)) {
         const s = this.nearScent(1.0);
         if (s) return this.go('sniff', { spot: s.p, scent: s });
       }
       // 기둥·벽 근처에서 영역표시 욕구
       if (N.bladder > 0.75 && this.st.catchUp <= 0) {
         const ob = this.ctx.terrain.nearestBlock(d.pos, 0.8);
-        if (ob) { const dir = _b1.subVectors(d.pos, ob).setY(0).normalize(); return this.go('sniff', { spot: ob.clone().addScaledVector(dir, 0.1), mark: true }); }
+        if (ob) { const dir = _b1.subVectors(d.pos, ob).setY(0).normalize(); return this.go('sniff', { spot: ob.clone().addScaledVector(dir, 0.22), mark: true }); }
       }
       if (this.cd.side < 0) { this.cd.side = rand(18, 40); this.side *= -1; }
     }
@@ -225,7 +250,8 @@ Brain.prototype.S = {
   sniff: {
     enter(data) {
       this.st.spot = data.spot.clone(); this.st.phase = 'go'; this.st.taut = 0;
-      this.st.dur = rand(2.2, 6) * (0.6 + this.T.curiosity); this.st.sfx = 0;
+      // 주인이 걷는 중이면 잠깐만(주인이 지나쳐 강아지가 화면 밖으로 밀리지 않게), 서 있으면 느긋하게
+      this.st.dur = this.ctx.O.walking ? rand(0.9, 1.9) : rand(2.2, 6) * (0.6 + this.T.curiosity); this.st.sfx = 0;
       this.say(data.called ? '거기로 가볼게요' : '냄새를 따라가요');
       this.dog.pose('stand'); this.dog.lookAt(this.st.spot, 0.8);
     },
@@ -247,7 +273,7 @@ Brain.prototype.S = {
       if (this.taut > 0.98 && O.walking) {
         st.taut += dt;
         if (st.taut > 0.45 + T.stubborn * 1.3) {
-          if (!st.resisted && chance(T.stubborn + 0.15)) { st.resisted = true; this.finish(); return this.go('resist'); }
+          if (!st.resisted && chance(T.stubborn * 0.6 + 0.08)) { st.resisted = true; this.finish(); return this.go('resist'); }
           this.finish(); return this.go('follow', { catchUp: true });
         }
       } else st.taut = Math.max(0, st.taut - dt);
@@ -310,8 +336,8 @@ Brain.prototype.S = {
       }
       if (st.pause > 0) { st.pause -= dt; this.hold(); return; }
       if (!st.target) {
-        const R = Math.min(this.reach() - 0.2, 1.3);
-        st.target = this.ctx.terrain.randomWalkable(O.pos, Math.max(R, 0.4), O.pos, 0.4);
+        const R = Math.max(Math.min(this.reach() - 0.2, 1.4), 0.6);
+        st.target = this.pickFront(R);
         st.blocked = 0;
         if (!st.target) { st.pause = 1; return; }
       }

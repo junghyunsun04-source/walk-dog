@@ -26,12 +26,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 </head>
 <body>
 <video id="cam" playsinline muted autoplay></video>
+<canvas id="xrcanvas"></canvas>
 <canvas id="c"></canvas>
 
 <style>
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
 body.cam #cam{display:block}
+#xrcanvas{position:fixed;inset:0;width:100%;height:100%;display:none;background:#000}
+body.xr8{background:#000} body.xr8 #xrcanvas{display:block}
 #home{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
 #home[hidden]{display:none}
 .hero{padding:max(22px,env(safe-area-inset-top)) 22px 0;color:#fff}
@@ -51,6 +54,12 @@ body.cam #cam{display:block}
 .seg{display:flex;border:1.5px solid var(--line);border-radius:14px;overflow:hidden;height:48px;flex:none}
 .seg button{border:0;background:#fff;padding:0 14px;font-size:15px;color:var(--sub)}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.colors{align-items:center;gap:10px}
+.lbl{font-size:14px;color:var(--sub);white-space:nowrap}
+.swatches{display:flex;gap:8px}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px var(--line);padding:0}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ink)}
+.cname{font-size:13px;color:var(--sub)}
 .primary{width:100%;height:54px;border:0;border-radius:16px;background:var(--red);color:#fff;font-size:17px;font-weight:700}
 .primary:disabled{opacity:.5}
 .ghost{width:100%;height:48px;margin-top:8px;border:1.5px solid var(--line);border-radius:16px;background:#fff;font-size:15px}
@@ -75,6 +84,7 @@ body.cam #cam{display:block}
       <label class="field"><span>이름</span><input id="dogName" value="코코" maxlength="8" autocomplete="off"></label>
       <div class="seg" id="sex"><button data-v="m" aria-pressed="true">남아</button><button data-v="f" aria-pressed="false">여아</button></div>
     </div>
+    <div class="row colors"><span class="lbl">목줄 색</span><div class="swatches" id="swatches"></div><span class="cname" id="cname"></span></div>
     <button class="primary" id="btnStart">AR 산책 시작</button>
     <button class="ghost" id="btnPreview">카메라 없이 미리보기</button>
     <p class="note" id="support">기기를 확인하는 중…</p>
@@ -110,6 +120,8 @@ body.cam #cam{display:block}
 #pad .f{grid-column:2;grid-row:1}#pad .l{grid-column:1;grid-row:2}#pad .b{grid-column:2;grid-row:2}#pad .r{grid-column:3;grid-row:2}
 .hint{position:absolute;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 52px);font-size:13px;border-radius:12px;padding:6px 10px}
 .hint[hidden]{display:none}
+.xr8note{display:none;position:absolute;left:0;right:0;bottom:max(2px,env(safe-area-inset-bottom));margin:0;text-align:center;font-size:9.5px;opacity:.75}
+body.xr8 .xr8note{display:block} body.xr8 .dock{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 12px)}
 #toast{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 96px);transform:translate(-50%,-8px);opacity:0;transition:opacity .25s,transform .25s;border-radius:14px;padding:10px 14px;font-size:14.5px;max-width:min(92vw,420px);text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,20,30,.45);pointer-events:auto;padding:18px}
@@ -145,6 +157,7 @@ body.cam #cam{display:block}
     <button class="dbtn red" id="btnEnd">끝내기</button>
   </div>
   <div id="toast" class="glass"></div>
+  <p class="xr8note">This product includes the XR Engine software developed by Niantic Spatial, Inc.</p>
   <div class="modal" id="summary" hidden>
     <div class="card">
       <h2>오늘의 산책</h2>
@@ -193,11 +206,11 @@ const BREEDS = {
   maltese: {
     name: '말티즈', size: '어깨높이 20–25cm', weight: '3~4kg', H: 0.23,
     blurb: '하얀 솜털에 까만 눈코. 사람 곁을 졸졸 따라다니는 편이에요',
-    torso: [0.05, 0.058, 0.112], legR: 0.017, pawR: 0.013,
-    headR: 0.05, muzzle: [0.021, 0.018, 0.03], neckLen: 0.05, neckR: 0.033,
+    torso: [0.05, 0.058, 0.106], legR: 0.017, pawR: 0.014,
+    headR: 0.053, muzzle: [0.021, 0.018, 0.026], neckLen: 0.05, neckR: 0.033,
     ear: { type: 'drop', len: 0.078, w: 0.036, t: 0.01, fur: 1.7 },
     tail: { type: 'curl', len: 0.12, r: 0.012, fur: 1.8 },
-    fur: { len: 0.021, dens: 380, droop: 0.45, curl: 0, root: '#cfc6b8', tip: '#fbfaf6', head: 1.25, ruff: 1.15, leg: 0.85, muzzle: 0.75 },
+    fur: { len: 0.021, dens: 430, droop: 0.45, curl: 0, root: '#cfc6b8', tip: '#fbfaf6', head: 1.25, ruff: 1.15, leg: 0.85, muzzle: 0.75 },
     eye: 0.0078, nose: '#141010', noseR: 0.0085,
     temper: { energy: 0.6, curiosity: 0.65, clingy: 0.85, pull: 0.3, stubborn: 0.3, alert: 0.45, bark: 1.15 }
   },
@@ -205,26 +218,30 @@ const BREEDS = {
     name: '푸들', size: '어깨높이 24–28cm', weight: '2~3kg', H: 0.27,
     blurb: '곱슬곱슬 테디베어 컷 토이푸들. 영리하고 산책을 정말 좋아해요',
     torso: [0.046, 0.055, 0.1], legR: 0.016, pawR: 0.012,
-    headR: 0.046, muzzle: [0.019, 0.017, 0.042], neckLen: 0.065, neckR: 0.03,
+    headR: 0.049, muzzle: [0.019, 0.017, 0.04], neckLen: 0.065, neckR: 0.03,
     ear: { type: 'drop', len: 0.085, w: 0.042, t: 0.014, fur: 1.35 },
     tail: { type: 'pom', len: 0.07, r: 0.011, fur: 1.4 },
-    fur: { len: 0.026, dens: 340, droop: 0.08, curl: 1, root: '#7a4420', tip: '#c98b50', head: 1.35, ruff: 1.0, leg: 0.95, muzzle: 0.9 },
+    fur: { len: 0.026, dens: 390, droop: 0.08, curl: 1, root: '#7a4420', tip: '#c98b50', head: 1.35, ruff: 1.0, leg: 0.95, muzzle: 0.9 },
     eye: 0.0072, nose: '#2a1a12', noseR: 0.008,
     temper: { energy: 0.85, curiosity: 0.8, clingy: 0.6, pull: 0.5, stubborn: 0.2, alert: 0.5, bark: 1.0 }
   },
   pomeranian: {
     name: '포메라니안', size: '어깨높이 18–22cm', weight: '1.5~3kg', H: 0.21,
     blurb: '풍성한 갈기와 여우 얼굴. 작은 소리에도 귀를 쫑긋 세워요',
-    torso: [0.05, 0.054, 0.088], legR: 0.015, pawR: 0.012,
-    headR: 0.046, muzzle: [0.015, 0.013, 0.02], neckLen: 0.038, neckR: 0.034,
+    torso: [0.05, 0.054, 0.088], legR: 0.015, pawR: 0.013,
+    headR: 0.049, muzzle: [0.015, 0.013, 0.02], neckLen: 0.038, neckR: 0.034,
     ear: { type: 'erect', len: 0.046, w: 0.032, t: 0.006, fur: 0.35 },
     tail: { type: 'plume', len: 0.1, r: 0.012, fur: 2.3 },
-    fur: { len: 0.04, dens: 360, droop: 0.12, curl: 0, root: '#f2d3a6', tip: '#db7f30', head: 0.7, ruff: 1.6, leg: 0.6, muzzle: 0.45 },
+    fur: { len: 0.04, dens: 410, droop: 0.12, curl: 0, root: '#f2d3a6', tip: '#db7f30', head: 0.7, ruff: 1.6, leg: 0.6, muzzle: 0.45 },
     eye: 0.0075, nose: '#111111', noseR: 0.0075,
     temper: { energy: 0.9, curiosity: 0.75, clingy: 0.5, pull: 0.7, stubborn: 0.55, alert: 0.85, bark: 1.45 }
   }
 };
 const BREED_KEYS = ['maltese', 'poodle', 'pomeranian'];
+const LEASH_COLORS = [
+  { k: 'pink', name: '딸기우유', c: '#f39ab6' }, { k: 'mint', name: '민트', c: '#6fd0bd' },
+  { k: 'lemon', name: '레몬', c: '#ffcd4f' }, { k: 'sky', name: '하늘', c: '#7dbdf0' }, { k: 'red', name: '빨강', c: '#e0412f' }
+];
 
 
 /* ---------- 카메라 질감 맞춤(그레이딩): 모든 가상 물체의 최종 색에 적용 ----------
@@ -259,7 +276,7 @@ function makeFurMaterial(o) {
   const u = {
     uLen: { value: o.len }, uDens: { value: o.dens }, uDroop: { value: o.droop }, uCurl: { value: o.curl },
     uRoot: { value: new THREE.Color(o.root) }, uTip: { value: new THREE.Color(o.tip) },
-    uShells: { value: o.shells }
+    uShells: { value: o.shells }, uComb: o.combU || { value: new THREE.Vector3() }, uCombK: { value: o.combK ?? 0.6 }
   };
   m.userData.u = u;
   m.customProgramCacheKey = () => 'fur-v1';
@@ -267,13 +284,15 @@ function makeFurMaterial(o) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-uniform float uLen; uniform float uDroop; uniform float uShells;
+uniform float uLen; uniform float uDroop; uniform float uShells; uniform vec3 uComb; uniform float uCombK;
 varying float vShell; varying vec3 vFurP;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vShell = float(gl_InstanceID) / max(uShells - 1.0, 1.0);
 vFurP = position;
-vec3 gObj = transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0);
-transformed += normalize(objectNormal) * uLen * vShell + gObj * (uLen * uDroop * vShell * vShell);`);
+mat3 w2o = transpose(mat3(modelMatrix));
+vec3 gObj = w2o * vec3(0.0, -1.0, 0.0);
+vec3 cObj = w2o * uComb;   // 털이 꼬리 쪽으로 눕는 결
+transformed += normalize(objectNormal) * uLen * vShell + (gObj * uDroop + cObj * uCombK) * (uLen * vShell * vShell);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uDens; uniform float uCurl; uniform vec3 uRoot; uniform vec3 uTip;
@@ -292,11 +311,11 @@ float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fra
   float len = mix(0.45, 1.0, h) * mix(0.78, 1.0, clump);
   if (vShell > 0.001) {
     if (vShell > len) discard;
-    float thick = 0.72 * (1.0 - vShell / len) + 0.07;
+    float thick = 0.66 * (1.0 - vShell / len) + 0.06;
     if (length(f) > thick) discard;
   }
   vec3 fc = mix(uRoot, uTip, smoothstep(0.0, 0.85, vShell));
-  fc *= mix(0.55, 1.0, smoothstep(0.0, 0.75, vShell)) * mix(0.9, 1.07, h);
+  fc *= mix(0.62, 1.0, smoothstep(0.0, 0.7, vShell)) * mix(0.92, 1.06, h);
   diffuseColor.rgb *= fc;
 }`);
     injectGrade(sh);
@@ -324,7 +343,10 @@ const _m3 = new THREE.Matrix4();
 const XAXIS = new V3(1, 0, 0);
 
 const MATS = {
-  nose: c => gradeMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.42 })),
+  nose: c => gradeMat(new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.3 })),
+  rim: gradeMat(new THREE.MeshStandardMaterial({ color: 0x1c1310, roughness: 0.7 })),
+  glint: gradeMat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })),
+  metal: gradeMat(new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.2 })),
   eye: gradeMat(new THREE.MeshPhysicalMaterial({ color: 0x0b0706, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04 })),
   tongue: gradeMat(new THREE.MeshStandardMaterial({ color: 0xd46a77, roughness: 0.32 })),
   mouth: gradeMat(new THREE.MeshStandardMaterial({ color: 0x3a1515, roughness: 0.6 })),
@@ -332,8 +354,31 @@ const MATS = {
   tag: gradeMat(new THREE.MeshStandardMaterial({ color: 0xe8c45a, metalness: 0.9, roughness: 0.25 }))
 };
 
+/* 귀여운 소품: 리본, 하트 이름표 */
+const accMat = (c, r = 0.5) => { const m = gradeMat(new THREE.MeshStandardMaterial({ color: c, roughness: r })); m.userData.acc = true; return m; };
+function makeBow(color, size) {
+  const g = new THREE.Group(), m = accMat(color, 0.55);
+  for (const sd of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.21, 10, 20), m);
+    loop.scale.set(1, 0.66, 0.5); loop.position.set(sd * 0.56, 0.02, 0); loop.rotation.z = sd * 0.22; g.add(loop);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.8, 0.1), m);
+    tail.position.set(sd * 0.26, -0.52, 0.03); tail.rotation.z = sd * 0.38; g.add(tail);
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), m); knot.scale.set(0.95, 1.1, 0.75); g.add(knot);
+  g.scale.setScalar(size); return g;
+}
+function heartGeo(size) {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.42); sh.bezierCurveTo(-0.08, -0.3, -0.5, -0.06, -0.5, 0.2); sh.bezierCurveTo(-0.5, 0.46, -0.2, 0.56, 0, 0.34);
+  sh.bezierCurveTo(0.2, 0.56, 0.5, 0.46, 0.5, 0.2); sh.bezierCurveTo(0.5, -0.06, 0.08, -0.3, 0, -0.42);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 3, curveSegments: 14 });
+  g.center(); g.scale(size, size, size); return g;
+}
+
 class Dog {
-  constructor(key, sex = 'm', shells = 16) {
+  constructor(key, sex = 'm', shells = 16, opts = {}) {
+    this.color = opts.collar || '#f39ab6';
+    this.combU = { value: new V3() };
     this.key = key; this.B = BREEDS[key]; this.sex = sex; this.shells = shells;
     this.root = new THREE.Group(); this.root.name = 'dog';
     this.proxies = []; this.furMats = []; this.eyes = []; this.ears = []; this.legs = []; this.tailSegs = [];
@@ -346,7 +391,7 @@ class Dog {
     const F = this.B.fur;
     const mat = makeFurMaterial({
       root: o.root || F.root, tip: o.tip || F.tip, len: F.len * mul, dens: F.dens * (o.dens || 1),
-      droop: o.droop ?? F.droop, curl: o.curl ?? F.curl, shells: this.shells
+      droop: o.droop ?? F.droop, curl: o.curl ?? F.curl, shells: this.shells, combU: this.combU, combK: o.comb ?? 0.6
     });
     this.furMats.push(mat);
     const g = new THREE.Group();
@@ -374,10 +419,10 @@ class Dog {
 
     const body = this.body = new THREE.Group();
     body.position.y = this.bodyY; this.root.add(body);
-    this.torso = this._fur(body, ell(w, h, l), 1);
-    this.chest = this._fur(body, ell(w * 1.02, h * 1.04, h * 0.95), F.ruff);
+    this.torso = this._fur(body, ell(w, h, l), 1, { comb: 1 });
+    this.chest = this._fur(body, ell(w * 1.02, h * 1.04, h * 0.95), F.ruff, { comb: 0.8 });
     this.chest.position.set(0, -h * 0.04, l * 0.55);
-    const rump = this._fur(body, ell(w * 0.98, h * 0.95, h * 0.92), 1);
+    const rump = this._fur(body, ell(w * 0.98, h * 0.95, h * 0.92), 1, { comb: 1 });
     rump.position.set(0, -h * 0.02, -l * 0.6);
 
     /* 목 */
@@ -385,33 +430,51 @@ class Dog {
     this.neckRest = 0.95;
     const neck = this.neck = new THREE.Group(); neck.rotation.order = 'YXZ';
     neck.position.set(0, h * 0.5, l * 0.78); body.add(neck);
-    const nm = this._fur(neck, ell(nr, nr * 1.05, nl * 0.75 + 0.01), F.ruff * 0.95);
+    const nm = this._fur(neck, ell(nr, nr * 1.05, nl * 0.75 + 0.01), F.ruff * 0.95, { comb: 0.6 });
     nm.position.z = nl * 0.45;
-    const collarR = nr * 1.03 + fl * F.ruff * 0.42;
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(collarR, 0.0045 * this.sc, 8, 36), MATS.collar);
-    collar.position.z = nl * 0.22; neck.add(collar);
-    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.0015, 16), MATS.tag);
-    tag.rotation.x = Math.PI / 2; tag.position.set(0, -collarR - 0.006, nl * 0.22); neck.add(tag);
-    this.collarAnchor = new THREE.Object3D(); this.collarAnchor.position.set(0, collarR, nl * 0.22); neck.add(this.collarAnchor);
+    /* 목줄: 두툼한 파스텔 밴드 + D링 + 리본 + 하트 이름표 */
+    const collarR = nr * 1.04 + fl * F.ruff * (F.ruff > 1.3 ? 0.28 : 0.5), cz = nl * 0.22, sc = this.sc;
+    this.collarMat = accMat(this.color, 0.48);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(collarR, 0.0052 * sc, 10, 44), this.collarMat);
+    band.scale.z = 1.7; band.position.z = cz; neck.add(band);
+    const dring = new THREE.Mesh(new THREE.TorusGeometry(0.0058 * sc, 0.0013 * sc, 8, 20), MATS.metal);
+    dring.rotation.y = Math.PI / 2; dring.position.set(0, collarR + 0.0055 * sc, cz); neck.add(dring);
+    this.collarAnchor = new THREE.Object3D(); this.collarAnchor.position.set(0, collarR + 0.01 * sc, cz); neck.add(this.collarAnchor);
+    const bowOut = Math.max(collarR + 0.006, nr + fl * F.ruff * 0.78);
+    const bow = makeBow(this.color, 0.017 * sc); bow.rotation.x = Math.PI / 2; bow.position.set(0, -bowOut, cz + 0.002); neck.add(bow);
+    this.tagPivot = new THREE.Group(); this.tagPivot.position.set(0, -bowOut - 0.004, cz - 0.002); neck.add(this.tagPivot);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0028 * sc, 0.0008 * sc, 6, 14), MATS.metal); ring.position.y = -0.003 * sc; this.tagPivot.add(ring);
+    const heart = new THREE.Mesh(heartGeo(0.017 * sc), MATS.tag); heart.position.y = -0.0115 * sc; this.tagPivot.add(heart);
+    this.tagSwing = new V3(0, -1, 0);
 
     /* 머리 */
     const head = this.head = new THREE.Group(); head.rotation.order = 'YXZ';
     head.position.z = nl; neck.add(head);
     const hr = B.headR;
     this.cranC = new V3(0, hr * 0.3, hr * 0.25);
-    const cran = this._fur(head, ell(hr, hr * 0.95, hr * 0.98), F.head);
+    const cran = this._fur(head, ell(hr, hr * 0.95, hr * 0.98), F.head, { comb: 0.45 });
     cran.position.copy(this.cranC);
     const [mx, my, mz] = B.muzzle;
     const mzc = new V3(0, this.cranC.y - hr * 0.4, this.cranC.z + hr * 0.78 + mz * 0.5);
-    const muz = this._fur(head, ell(mx, my, mz), F.muzzle);
+    const muz = this._fur(head, ell(mx, my, mz), F.muzzle, { comb: 0.25 });
     muz.position.copy(mzc);
     const nose = this.nose = new THREE.Mesh(ell(B.noseR * 1.15, B.noseR * 0.85, B.noseR * 0.8, 16, 12), MATS.nose(B.nose));
     nose.position.set(0, mzc.y + my * 0.45, mzc.z + mz * 0.95 + fl * F.muzzle * 0.5); head.add(nose);
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(B.eye, 16, 12), MATS.eye);
+      // 눈: 촉촉한 까만 눈 + 아이라인(눈가 테두리) + 반짝이
+      const e = new THREE.Group(), r = B.eye;
       const dir = new V3(s * 0.45, 0.04, 0.89).normalize();
       e.position.copy(this.cranC).addScaledVector(dir, hr + fl * F.head * 0.72);
+      e.quaternion.setFromUnitVectors(new V3(0, 0, 1), dir);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), MATS.eye); e.add(ball);
+      const rim = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), MATS.rim); rim.scale.set(1.32, 1.24, 0.6); rim.position.z = -r * 0.42; e.add(rim);
+      const gl = new THREE.Mesh(new THREE.SphereGeometry(r * 0.22, 10, 8), MATS.glint);
+      gl.position.copy(new V3(r * 0.34, r * 0.4, r * 0.86).applyQuaternion(e.quaternion.clone().invert())); e.add(gl);
       head.add(e); this.eyes.push(e);
+    }
+    if (this.key === 'maltese') { // 말티즈 하면 머리 위 리본
+      const tb = makeBow(this.color, 0.02 * this.sc);
+      tb.position.copy(this.cranC).add(new V3(0, hr * 0.92 + fl * F.head * 0.55, -hr * 0.12)); tb.rotation.x = -0.35; head.add(tb);
     }
     const mouth = new THREE.Mesh(ell(mx * 0.72, my * 0.3, mz * 0.8, 14, 10), MATS.mouth);
     mouth.position.set(0, mzc.y - my * 0.5, mzc.z); head.add(mouth);
@@ -429,12 +492,12 @@ class Dog {
       const ep = new THREE.Group(); ep.rotation.order = 'ZXY';
       if (E.type === 'drop') {
         ep.position.copy(this.cranC).add(new V3(s * hr * 0.74, hr * 0.42, -hr * 0.05));
-        const em = this._fur(ep, ell(E.t, E.len * 0.5, E.w * 0.5), E.fur, { droop: F.droop + 0.3, shadow: false });
+        const em = this._fur(ep, ell(E.t, E.len * 0.5, E.w * 0.5), E.fur, { droop: F.droop + 0.3, shadow: false, comb: 0 });
         em.position.set(s * E.t * 0.7, -E.len * 0.42, 0);
       } else {
         ep.position.copy(this.cranC).add(new V3(s * hr * 0.5, hr * 0.8, -hr * 0.15));
         const cone = new THREE.ConeGeometry(E.w * 0.5, E.len, 14, 4).translate(0, E.len * 0.5, 0).scale(1, 1, 0.55);
-        this._fur(ep, cone, E.fur, { shadow: false });
+        this._fur(ep, cone, E.fur, { shadow: false, comb: 0 });
       }
       head.add(ep);
       this.ears.push({ g: ep, s, drop: E.type === 'drop', x: 0, z: 0, vx: 0, vz: 0 });
@@ -449,11 +512,11 @@ class Dog {
       const total = drop * (d.front ? 1.04 : 1.1);
       const a = total * (d.front ? 0.52 : 0.5), b = total - a;
       const upper = new THREE.Group(); hip.add(upper);
-      this._fur(upper, capsule(B.legR * (d.front ? 1.0 : 1.35), a), F.leg * (d.front ? 1 : 1.2));
+      this._fur(upper, capsule(B.legR * (d.front ? 1.0 : 1.35), a), F.leg * (d.front ? 1 : 1.2), { comb: 0.35 });
       const lower = new THREE.Group(); lower.position.y = -a; upper.add(lower);
-      this._fur(lower, capsule(B.legR * 0.85, b), F.leg * 0.9);
+      this._fur(lower, capsule(B.legR * 0.88, b), F.leg * 0.95, { comb: 0.15 });
       const paw = new THREE.Group(); paw.position.y = -b; lower.add(paw);
-      const pm = this._fur(paw, ell(B.pawR * 0.95, B.pawR * 0.7, B.pawR * 1.25, 16, 10), F.leg * 0.8, { shadow: false });
+      const pm = this._fur(paw, ell(B.pawR * 1.05, B.pawR * 0.75, B.pawR * 1.25, 16, 10), F.leg * 0.85, { shadow: false, comb: 0 });
       pm.position.set(0, -B.pawR * 0.1, B.pawR * 0.35);
       this.legs.push({ ...d, hip, upper, lower, paw, a, b, at, neutral: new V3(at.x, 0, at.z), flex: 0 });
     }
@@ -468,11 +531,11 @@ class Dog {
       const g = new THREE.Group(); if (i > 0) g.position.z = segLen; parent.add(g);
       const r = T.r * (1 - i * 0.22);
       const mul = T.type === 'plume' ? T.fur * (0.75 + i * 0.25) : T.fur;
-      const m = this._fur(g, ell(r, r, segLen * 0.62), mul, { droop: T.type === 'curl' ? 0.95 : F.droop + 0.15, shadow: false });
+      const m = this._fur(g, ell(r, r, segLen * 0.62), mul, { droop: T.type === 'curl' ? 0.95 : F.droop + 0.15, shadow: false, comb: 0 });
       m.position.z = segLen * 0.5;
       this.tailSegs.push(g); parent = g;
     }
-    if (T.type === 'pom') { const pom = this._fur(parent, ell(0.019, 0.019, 0.019), 1.35, { shadow: false }); pom.position.z = segLen * 1.05; }
+    if (T.type === 'pom') { const pom = this._fur(parent, ell(0.019, 0.019, 0.019), 1.35, { shadow: false, comb: 0 }); pom.position.z = segLen * 1.05; }
     this.tailRest = T.type === 'curl' ? [1.15, 0.8, 0.65] : T.type === 'plume' ? [1.4, 0.55, 0.4] : [0.8, 0.15];
 
     this.root.updateMatrixWorld(true);
@@ -629,6 +692,7 @@ class Dog {
 
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
+    this.combU.value.set(-fw.x * 0.55, -0.12, -fw.z * 0.55);
     this.body.position.set(0, this.bodyY + dy + bob, dz);
     this.body.rotation.set(-(pitch + pOsc), 0, roll + rOsc + shakeRoll);
     this.root.updateMatrixWorld(true);
@@ -695,6 +759,12 @@ class Dog {
       L.paw.quaternion.copy(_q2).multiply(_q3);
       if (L.front && L.flex > 0.01) L.paw.quaternion.multiply(_q1.setFromAxisAngle(XAXIS, L.flex * gw * 1.1));
     }
+
+    /* 하트 이름표: 늘 아래로 매달리고 움직임에 따라 살랑 */
+    this.neck.getWorldQuaternion(_q1).invert();
+    const hang = _v1.copy(DOWN).applyQuaternion(_q1);
+    this.tagSwing.lerp(hang, 1 - Math.exp(-9 * dt));
+    this.tagPivot.quaternion.setFromUnitVectors(DOWN, _v2.copy(this.tagSwing).normalize());
 
     /* 꼬리 */
     A.wagAmp = damp(A.wagAmp, A.wagAmpT, 4, dt); A.wagFreq = damp(A.wagFreq, A.wagFreqT, 3, dt);
@@ -776,6 +846,7 @@ class Dog {
     bone.updateMatrixWorld(true);
   }
 
+  setColor(c) { this.color = c; this.collarMat.color.set(c); this.root.traverse(o => { if (o.material && o.material.userData.acc) o.material.color.set(c); }); }
   dispose() {
     this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     for (const m of this.furMats) m.dispose();
@@ -802,6 +873,7 @@ class TerrainMap {
       if (ny > 0.85 && p.y < camY - 0.75) this.floorY = p.y; else return;
     }
     const c = this.cellAt(p.x, p.z, true);
+    if (p.y - this.floorY > 0.08 && p.y - this.floorY < 2.5) { c.top = c.top === undefined ? p.y : Math.max(c.top, p.y); c.ohits = (c.ohits || 0) + 1; }
     if (ny > 0.85) {
       c.h = c.n ? lerp(c.h, p.y, 0.2) : p.y; c.n++;
       if (Math.abs(p.y - this.floorY) < 0.15) this.floorY = lerp(this.floorY, p.y, 0.01);
@@ -892,13 +964,24 @@ function makeReticle() {
 }
 
 /* ---------- 리드줄: 베를레 로프 + 튜브 메시 ---------- */
+function leashTexture(color) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+  const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 64, 32);
+  x.fillStyle = 'rgba(255,255,255,.92)';
+  for (const [cx, cy] of [[16, 8], [48, 24], [48, -8], [16, 40]]) { x.beginPath(); x.arc(cx, cy, 5.5, 0, Math.PI * 2); x.fill(); }
+  x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(0, 30, 64, 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
 class Leash {
-  constructor(len = 1.8, n = 26, radius = 0.0042) {
+  constructor(len = 1.8, n = 26, radius = 0.0048, color = '#f39ab6') {
     this.len = len; this.n = n; this.seg = len / n; this.r = radius; this.radial = 6;
     this.p = []; this.o = [];
     for (let i = 0; i <= n; i++) { this.p.push(new V3()); this.o.push(new V3()); }
     const R = this.radial, verts = (n + 1) * R;
     this.pos = new Float32Array(verts * 3); this.nor = new Float32Array(verts * 3);
+    const uv = new Float32Array(verts * 2);
+    for (let i = 0; i <= n; i++) for (let j = 0; j < R; j++) { const k = (i * R + j) * 2; uv[k] = i / n * (len / 0.045); uv[k + 1] = j / (R - 1); }
     const idx = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < R; j++) {
       const a = i * R + j, b = i * R + (j + 1) % R, c = (i + 1) * R + j, d = (i + 1) * R + (j + 1) % R;
@@ -907,9 +990,19 @@ class Leash {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
-    this.mesh = new THREE.Mesh(geo, gradeMat(new THREE.MeshStandardMaterial({ color: 0xd8392b, roughness: 0.55 })));
+    this.mat = gradeMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, map: leashTexture(color) }));
+    this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.layers.enable(1);
+    // 목줄 쪽 끝: 은색 스냅 고리
+    const metal = gradeMat(new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.22 }));
+    this.clip = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0042, 0.026, 12).translate(0, 0.013, 0), metal);
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.0055, 0.0014, 8, 18, Math.PI * 1.6), metal); hook.position.y = -0.003; hook.rotation.z = Math.PI * 0.7;
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.012, 14).translate(0, 0.032, 0), this.mat);
+    this.clip.add(body, hook, sleeve); this.clip.traverse(o => { o.castShadow = true; o.layers.enable(1); });
+    this.mesh.add(this.clip);
     this.tension = 0;
   }
   reset(a, b) { for (let i = 0; i <= this.n; i++) { this.p[i].lerpVectors(a, b, i / this.n); this.o[i].copy(this.p[i]); } }
@@ -936,7 +1029,11 @@ class Leash {
     }
     this.tension = a.distanceTo(b) / this.len;
     this._geo();
+    const e = this.p[n], e2 = this.p[n - 2];
+    this.clip.position.copy(e);
+    this.clip.quaternion.setFromUnitVectors(UP, new V3().subVectors(e2, e).normalize());
   }
+  setColor(c) { this.mat.map?.dispose(); this.mat.map = leashTexture(c); this.mat.needsUpdate = true; }
   _geo() {
     const n = this.n, R = this.radial, t = new V3(), nn = new V3(), bb = new V3(), tmp = new V3();
     for (let i = 0; i <= n; i++) {
@@ -1030,12 +1127,22 @@ class Brain {
   say(s) { this.label = s; }
 
   /* --- 이동 도우미 --- */
-  moveTo(p, maxSpeed, arrive = 0.06) {
+  moveTo(p, maxSpeed, arrive = 0.06, base = 0) { // base: 목표가 움직이는 속도(주인 걷는 속도)
     const d = this.dog, dx = p.x - d.pos.x, dz = p.z - d.pos.z, dist = Math.hypot(dx, dz);
-    if (dist > 0.01) this.D.yaw = Math.atan2(dx, dz);
-    this.D.speed = dist < arrive ? 0 : Math.min(maxSpeed, dist * 2.4 + 0.06);
+    if (dist > 0.01) this.D.yaw = Math.atan2(dx, dz) + this.aroundOwner(dx / dist, dz / dist, dist);
+    this.D.speed = dist < arrive && base < 0.1 ? 0 : Math.min(maxSpeed, base + dist * 2.4 + 0.06);
     this.D.face = false;
     return dist;
+  }
+  // 가는 길에 주인 발이 있으면 옆으로 돌아서 감 (발에 막혀 뒤에 갇히지 않게)
+  aroundOwner(dirx, dirz, dist) {
+    const O = this.ctx.O, d = this.dog, ox = O.pos.x - d.pos.x, oz = O.pos.z - d.pos.z, od = Math.hypot(ox, oz);
+    if (od > 1.0) return 0;
+    const along = ox * dirx + oz * dirz; if (along < -0.05 || along > dist + 0.2) return 0;
+    const cr = dirx * oz - dirz * ox, clear = 0.48;
+    if (Math.abs(cr) >= clear) return 0;
+    const sgn = Math.abs(cr) < 0.02 ? -this.side : Math.sign(cr);
+    return sgn * (1 - Math.abs(cr) / clear) * 1.25;
   }
   hold(face) {
     this.D.speed = 0;
@@ -1043,7 +1150,7 @@ class Brain {
     else this.D.face = false;
   }
   reach() { // 리드줄이 허락하는 수평 반경
-    const O = this.ctx.O, L = this.ctx.leash.len, dy = O.hand.y - (this.dog.pos.y + this.dog.collarLocal.y);
+    const O = this.ctx.O, L = this.ctx.leash.len, dy = O.grip.y - (this.dog.pos.y + this.dog.collarLocal.y);
     return Math.sqrt(Math.max(L * L - dy * dy, 0.09));
   }
   frontOfOwner(dist) { const O = this.ctx.O; return _b2.copy(O.pos).addScaledVector(O.fwd, dist); }
@@ -1068,9 +1175,9 @@ class Brain {
     if (od < minD && od > 1e-4) { d.pos.x = O.pos.x + ox / od * minD; d.pos.z = O.pos.z + oz / od * minD; }
     // 리드줄 제약
     _bc.copy(d.collarLocal).applyAxisAngle(UP, d.yaw).add(d.pos);
-    const L = this.ctx.leash.len, dy = _bc.y - O.hand.y;
+    const L = this.ctx.leash.len, dy = _bc.y - O.grip.y;
     const maxH = Math.sqrt(Math.max(L * L - dy * dy, 0.04));
-    const hx = _bc.x - O.hand.x, hz = _bc.z - O.hand.z, hd = Math.hypot(hx, hz);
+    const hx = _bc.x - O.grip.x, hz = _bc.z - O.grip.z, hd = Math.hypot(hx, hz);
     this.taut = hd / maxH;
     if (hd > maxH && this.state !== 'menu') { const k = maxH / hd - 1; d.pos.x += hx * k; d.pos.z += hz * k; }
     d.pos.y = damp(d.pos.y, map.heightAt(d.pos.x, d.pos.z), 14, dt);
@@ -1082,6 +1189,20 @@ class Brain {
     const tautNow = this.taut > 0.995 && this.state !== 'menu';
     if (tautNow && !this.wasTaut && this.hapT < 0) { this.ctx.haptic?.(22); this.hapT = 0.5; }
     this.wasTaut = tautNow;
+  }
+
+  // 주인이 바라보는 쪽(카메라 시야) 부채꼴 안에서 탐색 지점 고르기
+  pickFront(R) {
+    const O = this.ctx.O, map = this.ctx.terrain, fy = Math.atan2(O.face.x, O.face.z);
+    for (let i = 0; i < 16; i++) {
+      const a = fy + rand(-0.75, 0.75) * (i < 10 ? 1 : 1.8), dd = rand(0.55, R);
+      const x = O.pos.x + Math.sin(a) * dd, z = O.pos.z + Math.cos(a) * dd;
+      const c = map.cellAt(x, z, false);
+      if (c && c.block) continue;
+      if (!map.flat && i < 12 && !(c && c.walk)) continue;
+      return new V3(x, map.heightAt(x, z), z);
+    }
+    return map.randomWalkable(O.pos, R, O.pos, 0.4);
   }
 
   /* --- 냄새 지점 관리 --- */
@@ -1187,14 +1308,15 @@ Brain.prototype.S = {
     update(dt) {
       const O = this.ctx.O, d = this.dog, T = this.T, N = this.N;
       if (!O.walking && O.stillT > 0.7) return this.go('explore');
-      const ahead = 0.5 + T.pull * 0.55, right = _b1.set(-O.fwd.z, 0, O.fwd.x);
-      const target = this.frontOfOwner(ahead).addScaledVector(right, this.side * 0.3);
+      // 세로 화면 카메라 시야 안: 1m 안팎 앞, 옆으로는 살짝만
+      const ahead = 0.85 + T.pull * 0.35, right = _b1.set(-O.fwd.z, 0, O.fwd.x);
+      const target = this.frontOfOwner(ahead).addScaledVector(right, this.side * 0.13);
       const tx = target.x - d.pos.x, tz = target.z - d.pos.z;
       const along = tx * O.fwd.x + tz * O.fwd.z, lat = tx * right.x + tz * right.z;
       if (along < 0.25) {
         this.D.yaw = Math.atan2(O.fwd.x, O.fwd.z) - clamp(lat * 1.6, -0.6, 0.6);
         this.D.speed = clamp(O.speed + along * 1.6, 0, 3); this.D.face = false;
-      } else this.moveTo(target, clamp(O.speed * 1.1 + along * 1.8, 0.3, 3));
+      } else this.moveTo(target, clamp(O.speed * 1.15 + along * 2, 0.3, 3), 0.05, O.speed);
       // 표정
       d.wag(0.3 + N.excite * 0.35, 4 + N.excite * 3);
       this.st.catchUp -= dt;
@@ -1210,16 +1332,16 @@ Brain.prototype.S = {
       }
       // 걸으면서 바닥 냄새
       if (this.st.goSniff > 0) { this.st.goSniff -= dt; if (this.st.goSniff <= 0) d.sniffing(0); }
-      else if (this.cd.goSniff < 0) { this.cd.goSniff = rand(5, 12); this.st.goSniff = rand(0.8, 1.7); d.sniffing(0.75); }
+      else if (this.cd.goSniff < 0) { this.cd.goSniff = rand(4, 9); this.st.goSniff = rand(0.8, 1.8); d.sniffing(0.75); }
       // 냄새 지점 발견
-      if (this.st.catchUp <= 0 && N.sniff > 0.5) {
+      if (this.st.catchUp <= 0 && N.sniff > (O.walking ? 0.8 : 0.5)) {
         const s = this.nearScent(1.0);
         if (s) return this.go('sniff', { spot: s.p, scent: s });
       }
       // 기둥·벽 근처에서 영역표시 욕구
       if (N.bladder > 0.75 && this.st.catchUp <= 0) {
         const ob = this.ctx.terrain.nearestBlock(d.pos, 0.8);
-        if (ob) { const dir = _b1.subVectors(d.pos, ob).setY(0).normalize(); return this.go('sniff', { spot: ob.clone().addScaledVector(dir, 0.1), mark: true }); }
+        if (ob) { const dir = _b1.subVectors(d.pos, ob).setY(0).normalize(); return this.go('sniff', { spot: ob.clone().addScaledVector(dir, 0.22), mark: true }); }
       }
       if (this.cd.side < 0) { this.cd.side = rand(18, 40); this.side *= -1; }
     }
@@ -1228,7 +1350,8 @@ Brain.prototype.S = {
   sniff: {
     enter(data) {
       this.st.spot = data.spot.clone(); this.st.phase = 'go'; this.st.taut = 0;
-      this.st.dur = rand(2.2, 6) * (0.6 + this.T.curiosity); this.st.sfx = 0;
+      // 주인이 걷는 중이면 잠깐만(주인이 지나쳐 강아지가 화면 밖으로 밀리지 않게), 서 있으면 느긋하게
+      this.st.dur = this.ctx.O.walking ? rand(0.9, 1.9) : rand(2.2, 6) * (0.6 + this.T.curiosity); this.st.sfx = 0;
       this.say(data.called ? '거기로 가볼게요' : '냄새를 따라가요');
       this.dog.pose('stand'); this.dog.lookAt(this.st.spot, 0.8);
     },
@@ -1250,7 +1373,7 @@ Brain.prototype.S = {
       if (this.taut > 0.98 && O.walking) {
         st.taut += dt;
         if (st.taut > 0.45 + T.stubborn * 1.3) {
-          if (!st.resisted && chance(T.stubborn + 0.15)) { st.resisted = true; this.finish(); return this.go('resist'); }
+          if (!st.resisted && chance(T.stubborn * 0.6 + 0.08)) { st.resisted = true; this.finish(); return this.go('resist'); }
           this.finish(); return this.go('follow', { catchUp: true });
         }
       } else st.taut = Math.max(0, st.taut - dt);
@@ -1313,8 +1436,8 @@ Brain.prototype.S = {
       }
       if (st.pause > 0) { st.pause -= dt; this.hold(); return; }
       if (!st.target) {
-        const R = Math.min(this.reach() - 0.2, 1.3);
-        st.target = this.ctx.terrain.randomWalkable(O.pos, Math.max(R, 0.4), O.pos, 0.4);
+        const R = Math.max(Math.min(this.reach() - 0.2, 1.4), 0.6);
+        st.target = this.pickFront(R);
         st.blocked = 0;
         if (!st.target) { st.pause = 1; return; }
       }
@@ -1552,10 +1675,89 @@ class Sfx {
 }
 
 
+/* ---------- 사물 가림(오클루전) ----------
+   1) 안드로이드 WebXR 깊이 센서(ARCore Depth): 실제 세계의 깊이를 화면 전체 깊이 버퍼에 먼저 써 두면,
+      그보다 뒤에 있는 강아지 픽셀은 자동으로 가려짐 (기둥·의자·사람 다리 뒤로 들어가면 안 보임)
+   2) 깊이 센서가 없을 때(아이폰 등): 스캔으로 찾은 장애물 칸에 보이지 않는 기둥을 세워 가림 */
+class DepthOccluder {
+  constructor() {
+    this.u = { uDepth: { value: null }, uUv: { value: new THREE.Matrix4() }, uRaw: { value: 0.001 }, uFmt: { value: 0 } };
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: this.u,
+      vertexShader: `varying vec2 vUv; varying float vA; varying float vB;
+void main(){ vUv = position.xy * 0.5 + 0.5; vA = projectionMatrix[2][2]; vB = projectionMatrix[3][2]; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: `uniform sampler2D uDepth; uniform mat4 uUv; uniform float uRaw; uniform int uFmt; varying vec2 vUv; varying float vA; varying float vB;
+void main(){
+  vec2 nv = vec2(vUv.x, 1.0 - vUv.y);              // 정규화 뷰 좌표(왼쪽 위 원점)
+  vec2 d = (uUv * vec4(nv, 0.0, 1.0)).xy;
+  float m = 0.0;
+  if (d.x >= 0.0 && d.x <= 1.0 && d.y >= 0.0 && d.y <= 1.0) {
+    vec4 t = texture2D(uDepth, d);
+    m = uFmt == 0 ? (t.r * 255.0 + t.g * 65280.0) * uRaw : t.r * uRaw;
+  }
+  if (m < 0.05) gl_FragDepth = 1.0;
+  else {
+    float z = m + 0.04 + 0.025 * m;                 // 바닥에 닿은 발이 바닥에 먹히지 않게 살짝 뒤로
+    float ndc = (vA * -z + vB) / z;                 // 투영 후 깊이 (w = z)
+    gl_FragDepth = clamp(ndc * 0.5 + 0.5, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(0.0);
+}`,
+      depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, colorWrite: false
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = -1000; this.mesh.visible = false;
+    this.tex = null; this.buf = null; this.active = false; this.miss = 0;
+  }
+  update(frame, view, session) {
+    let di = null;
+    try { di = frame.getDepthInformation(view); } catch (e) { di = null; }
+    if (!di || !di.data) { if (++this.miss > 30) { this.active = false; this.mesh.visible = false; } return false; }
+    this.miss = 0;
+    const w = di.width, h = di.height, isF = session.depthDataFormat === 'float32';
+    if (!this.tex || this.tex.image.width !== w || this.tex.image.height !== h || this.isF !== isF) {
+      this.tex?.dispose();
+      this.isF = isF;
+      this.buf = isF ? new Float32Array(w * h) : new Uint8Array(w * h * 2);
+      this.tex = new THREE.DataTexture(this.buf, w, h, isF ? THREE.RedFormat : THREE.RGFormat, isF ? THREE.FloatType : THREE.UnsignedByteType);
+      this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.unpackAlignment = 1; this.tex.generateMipmaps = false;
+    }
+    this.buf.set(isF ? new Float32Array(di.data) : new Uint8Array(di.data));
+    this.tex.needsUpdate = true;
+    this.u.uDepth.value = this.tex; this.u.uUv.value.fromArray(di.normDepthBufferFromNormView.matrix);
+    this.u.uRaw.value = di.rawValueToMeters; this.u.uFmt.value = isF ? 1 : 0;
+    this.active = true; this.mesh.visible = true;
+    return true;
+  }
+  stop() { this.active = false; this.mesh.visible = false; this.miss = 0; }
+}
+
+class MapOccluders {
+  constructor(max = 800) {
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ colorWrite: false }), max);
+    this.mesh.count = 0; this.mesh.renderOrder = -900; this.mesh.frustumCulled = false; this.max = max;
+    this._m = new THREE.Matrix4(); this._p = new V3(); this._s = new V3(); this._q = new Q4(); this.t = 0;
+  }
+  sync(map, dt) {
+    this.t -= dt; if (this.t > 0) return; this.t = 0.4;
+    if (map.flat || map.floorY === null) { this.mesh.count = 0; return; }
+    let i = 0;
+    for (const c of map.cells.values()) {
+      if (i >= this.max) break;
+      if (!c.block || (c.ohits || 0) < 4 || c.top === undefined) continue;
+      const h = c.top - map.floorY; if (h < 0.08 || h > 2.4) continue;
+      this._m.compose(this._p.set(c.x, map.floorY, c.z), this._q, this._s.set(0.13, h, 0.13));
+      this.mesh.setMatrixAt(i++, this._m);
+    }
+    this.mesh.count = i; this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+
 /* ---------- 무대(렌더러·씬·조명) ---------- */
 const MOBILE = matchMedia('(pointer:coarse)').matches;
 const App = {
-  O: { pos: new V3(), fwd: new V3(0, 0, -1), vx: 0, vz: 0, speed: 0, walking: false, stillT: 0, walkT: 0, cam: new V3(), hand: new V3(), init: false },
+  O: { pos: new V3(), body: new V3(), comp: new V3(), fwd: new V3(0, 0, -1), face: new V3(0, 0, -1), walkDir: new V3(0, 0, -1), hist: [], speed: 0, walking: false, stillT: 0, walkT: 0, cam: new V3(), hand: new V3(), grip: new V3(), init: false },
   breed: 'maltese', sex: 'm', name: '코코', phase: 'menu', mode: null, reticle: null,
   dist: 0, walkTime: 0, sound: true, heightCm: 165
 };
@@ -1606,28 +1808,55 @@ const treat = makeTreat(); scene.add(treat);
 const ping = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.075, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
 ping.renderOrder = 3; scene.add(ping); App.pingT = 0;
 const sfx = new Sfx();
+const depthOcc = new DepthOccluder(); scene.add(depthOcc.mesh);
+const mapOcc = new MapOccluders(); scene.add(mapOcc.mesh);
 
-/* ---------- 주인(=휴대폰) 상태 갱신: 모든 모드 공통 ---------- */
+/* ---------- 주인(=휴대폰) 상태 갱신: 모든 모드 공통 ----------
+   휴대폰을 흔들거나 둘러보는 것과 '실제로 걷는 것'을 구분:
+   - 몸 위치 = 카메라 위치를 느리게 따라가는 저역 필터 (손 흔들림 제거)
+   - 걷기 판정 = 최근 1.2초 동안 몸이 실제로 이동한 순 거리
+   - 강아지가 따라갈 방향 = 걷는 방향(속도). 카메라가 어디를 보든 상관없음 */
 function updateOwner(dt, camPos, camQuat, floorY) {
   const O = App.O;
+  O.t = (O.t || 0) + dt;
   O.cam.copy(camPos);
   const f = _o1.set(0, 0, -1).applyQuaternion(camQuat), u = _o2.set(0, 1, 0).applyQuaternion(camQuat);
   let fx = f.x, fz = f.z;
   const fl = Math.hypot(fx, fz);
   if (fl < 0.4) { const k = (0.4 - fl) / 0.4; fx = lerp(fx, u.x, k); fz = lerp(fz, u.z, k); }
   const n = Math.hypot(fx, fz) || 1;
-  O.fwd.x = damp(O.fwd.x, fx / n, 5, dt); O.fwd.z = damp(O.fwd.z, fz / n, 5, dt); O.fwd.y = 0; O.fwd.normalize();
-  if (!O.init) { O.pos.set(camPos.x, floorY, camPos.z); O.vx = O.vz = 0; O.init = true; }
-  const vx = (camPos.x - O.pos.x) / dt, vz = (camPos.z - O.pos.z) / dt;
-  O.vx = damp(O.vx, vx, 3, dt); O.vz = damp(O.vz, vz, 3, dt);
-  O.pos.set(camPos.x, floorY, camPos.z);
-  O.speed = Math.hypot(O.vx, O.vz);
-  if (O.speed > 0.28) { O.walkT += dt; O.stillT = 0; if (O.walkT > 0.25) O.walking = true; }
-  else if (O.speed < 0.16) { O.stillT += dt; if (O.stillT > 0.5) { O.walking = false; O.walkT = 0; } }
-  if (App.phase === 'walk' && O.speed > 0.2) App.dist += O.speed * dt;
-  O.hand.copy(camPos).addScaledVector(O.fwd, 0.07); O.hand.y -= 0.42;
+  O.face.x = damp(O.face.x, fx / n, 6, dt); O.face.z = damp(O.face.z, fz / n, 6, dt); O.face.y = 0; O.face.normalize();
+  if (!O.init) {
+    O.body.set(camPos.x, floorY, camPos.z); O.hist.length = 0; O.walkDir.copy(O.face); O.fwd.copy(O.face);
+    O.speed = 0; O.comp.set(0, 0, 0); O.init = true;
+  }
+  O.body.x = damp(O.body.x, camPos.x, 2.4, dt); O.body.z = damp(O.body.z, camPos.z, 2.4, dt); O.body.y = floorY;
+  O.hist.push(O.t, O.body.x, O.body.z);
+  while (O.hist.length > 3 && O.t - O.hist[0] > 1.2) O.hist.splice(0, 3);
+  const span = Math.max(O.t - O.hist[0], 1e-3), dx = O.body.x - O.hist[1], dz = O.body.z - O.hist[2];
+  const disp = Math.hypot(dx, dz), vNet = span > 0.5 ? disp / span : 0;
+  // 멈춤은 짧은 창(0.45초)으로 빨리 감지
+  let k = O.hist.length - 3; while (k > 0 && O.t - O.hist[k] < 0.45) k -= 3;
+  const sspan = Math.max(O.t - O.hist[k], 1e-3), vShort = Math.hypot(O.body.x - O.hist[k + 1], O.body.z - O.hist[k + 2]) / sspan;
+  O.speed = damp(O.speed, O.walking ? Math.max(vNet, vShort) : vNet, 5, dt);
+  if (vNet > 0.34 && vShort > 0.25) { O.walkT += dt; if (O.walkT > 0.3) { O.walking = true; O.stillT = 0; } }
+  else if (vShort < 0.22) { O.walkT = 0; O.stillT += dt; if (O.stillT > 0.3) O.walking = false; }
+  if (disp > 0.18 && vNet > 0.25) {
+    O.walkDir.x = damp(O.walkDir.x, dx / disp, 4, dt); O.walkDir.z = damp(O.walkDir.z, dz / disp, 4, dt); O.walkDir.y = 0; O.walkDir.normalize();
+  }
+  // 걷는 중엔 걷는 방향, 멈추면 바라보는 방향 (천천히 바뀜)
+  const tgt = O.walking ? O.walkDir : O.face;
+  O.fwd.x = damp(O.fwd.x, tgt.x, O.walking ? 5 : 1.5, dt); O.fwd.z = damp(O.fwd.z, tgt.z, O.walking ? 5 : 1.5, dt); O.fwd.y = 0; O.fwd.normalize();
+  // 저역 필터 지연(속도/2.4) 보정 → 실제 내 위치
+  const cg = O.walking ? Math.min(O.speed, 2.5) / 2.4 : 0;
+  O.comp.x = damp(O.comp.x, O.walkDir.x * cg, 4, dt); O.comp.z = damp(O.comp.z, O.walkDir.z * cg, 4, dt);
+  O.pos.copy(O.body).add(O.comp);
+  if (App.phase === 'walk' && O.walking) App.dist += O.speed * dt;
+  // 리드줄 화면 표시용 손 = 휴대폰 바로 아래(화면 밖) / 강아지를 붙잡는 손 = 몸 기준(흔들림 없음)
+  O.hand.copy(camPos).addScaledVector(O.face, 0.07); O.hand.y -= 0.42;
+  O.grip.copy(O.body).addScaledVector(O.fwd, 0.15); O.grip.y = camPos.y - 0.42;
 }
-function resetOwner() { const O = App.O; O.init = false; O.walking = false; O.stillT = 0; O.walkT = 0; O.speed = 0; }
+function resetOwner() { const O = App.O; O.init = false; O.walking = false; O.stillT = 0; O.walkT = 0; O.speed = 0; O.t = 0; }
 
 /* ---------- 모드: 시작 화면 ---------- */
 class MenuMode {
@@ -1845,15 +2074,138 @@ class CamMode {
   }
 }
 
+/* ---------- 모드: 아이폰(및 WebXR 없는 폰) — 8th Wall 엔진 SLAM ----------
+   아이폰 사파리는 WebXR이 없지만, 8th Wall 엔진이 브라우저 안에서 카메라 영상으로
+   6DoF 위치 추적(SLAM)을 해 줌 → 폰을 움직여도 강아지가 실제 그 자리에 고정
+   This product includes the XR Engine software developed by Niantic Spatial, Inc. */
+let xr8Promise = null;
+function loadXR8() {
+  if (window.XR8) return Promise.resolve(window.XR8);
+  if (xr8Promise) return xr8Promise;
+  xr8Promise = new Promise((resolve, reject) => {
+    const done = () => window.XR8 ? resolve(window.XR8) : reject(new Error('XR8 없음'));
+    window.addEventListener('xrloaded', done, { once: true });
+    const sc = document.createElement('script');
+    sc.src = 'external/xr/xr.js'; sc.async = true; sc.crossOrigin = 'anonymous';
+    sc.setAttribute('data-preload-chunks', 'slam');
+    sc.onerror = () => { xr8Promise = null; reject(new Error('8th Wall 엔진을 불러오지 못했어요')); };
+    document.head.appendChild(sc);
+  }).then(async XR8 => { try { if (XR8.loadChunk) await XR8.loadChunk('slam'); } catch (e) {} return XR8; });
+  return xr8Promise;
+}
+function fitXR8Canvas(cv, vw, vh) {
+  const ww = innerWidth * devicePixelRatio, wh = innerHeight * devicePixelRatio;
+  const ph = Math.max(ww, wh), pw = Math.min(ww, wh), pa = ph / pw;
+  const pvh = Math.max(vw, vh) || ph, pvw = Math.min(vw, vh) || pw;
+  let ch = pvh, cw = Math.round(pvh / pa);
+  if (cw > pvw) { cw = pvw; ch = Math.round(pvw * pa); }
+  if (cw > pw || ch > ph) { cw = pw; ch = ph; }
+  if (ww > wh) [cw, ch] = [ch, cw];
+  cv.width = Math.max(1, Math.round(cw)); cv.height = Math.max(1, Math.round(ch));
+}
+const XR8_SAMPLES = [[0.5, 0.55], [0.3, 0.7], [0.7, 0.7], [0.5, 0.85], [0.2, 0.45], [0.8, 0.45], [0.5, 0.35], [0.35, 0.9], [0.65, 0.9], [0.15, 0.65], [0.85, 0.65], [0.5, 0.7]];
+class XR8Mode {
+  start() { // 탭 핸들러 안에서 바로 호출: iOS 동작 센서 권한 → 엔진 로드
+    const P = [];
+    try { if (window.DeviceOrientationEvent?.requestPermission) P.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
+    try { if (window.DeviceMotionEvent?.requestPermission) P.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
+    return Promise.allSettled(P).then(() => loadXR8()).then(XR8 => {
+      let ok = false;
+      try { ok = XR8.XrDevice.isDeviceBrowserCompatible({ allowedDevices: XR8.XrConfig.device().MOBILE_AND_HEADSETS }); } catch (e) {}
+      if (!ok) throw new Error('이 브라우저에서는 8th Wall 추적을 쓸 수 없어요');
+      this.XR8 = XR8;
+    });
+  }
+  enter() {
+    const XR8 = this.XR8, cv = $('#xrcanvas'), self = this;
+    document.body.className = 'xr8';
+    scene.background = null; scene.fog = null;
+    terrain.reset(false, null); scanDots.clear(); scanDots.mat.opacity = 0.75;
+    gshadow.catcher.visible = true;
+    this.latest = null; this.ok = false; this.si = 0; this.video = { w: 0, h: 0 }; this.camQ = new Q4(); this._p = new V3(); this._q = new Q4(); this._n = new V3();
+    renderer.setAnimationLoop(null); // 엔진이 카메라 영상을 그린 직후 우리 장면을 그림(어긋남 없음)
+    this._resize = () => fitXR8Canvas(cv, this.video.w, this.video.h);
+    const bridge = {
+      name: 'walkdog-bridge',
+      onAttach: ({ videoWidth, videoHeight }) => { self.video = { w: videoWidth, h: videoHeight }; self._resize(); addEventListener('resize', self._resize); },
+      onVideoSizeChange: ({ videoWidth, videoHeight }) => { self.video = { w: videoWidth, h: videoHeight }; self._resize(); },
+      onDeviceOrientationChange: () => self._resize(),
+      onStart: ({ canvasWidth, canvasHeight }) => XR8.XrController.updateCameraProjectionMatrix({
+        cam: { pixelRectWidth: canvasWidth, pixelRectHeight: canvasHeight, nearClipPlane: 0.03, farClipPlane: 100 },
+        origin: { x: 0, y: 1.35, z: 0 }, facing: { w: 1, x: 0, y: 0, z: 0 }
+      }),
+      onUpdate: ({ processCpuResult }) => { const r = processCpuResult?.reality; if (r && r.intrinsics) self.latest = r; },
+      onRender: () => { if (App.mode === self) loop(performance.now(), null); },
+      onException: e => toast('공간 추적 오류: ' + (e?.message || e)),
+      listeners: [{ event: 'reality.trackingstatus', process: ({ detail }) => { self.status = detail?.status; self.reason = detail?.reason; } }]
+    };
+    XR8.XrController.configure({ scale: 'absolute', disableWorldTracking: false, enableLighting: false });
+    XR8.addCameraPipelineModules([XR8.GlTextureRenderer.pipelineModule(), XR8.XrController.pipelineModule(), bridge]);
+    XR8.run({ canvas: cv, allowedDevices: XR8.XrConfig.device().MOBILE_AND_HEADSETS, cameraConfig: { direction: XR8.XrConfig.camera().BACK }, sessionConfiguration: { disableXrTablet: true } });
+    const c = $('#c'); this._pu = e => tapAt(e.clientX, e.clientY); c.addEventListener('pointerup', this._pu);
+    look.start();
+  }
+  resize() { camera.aspect = innerWidth / innerHeight; }
+  _hit(x, y, types) { try { return this.XR8.XrController.hitTest(x, y, types) || []; } catch (e) { return []; } }
+  update(dt) {
+    const r = this.latest; if (!r) return;
+    camera.position.set(r.position.x, r.position.y, r.position.z);
+    camera.quaternion.set(r.rotation.x, r.rotation.y, r.rotation.z, r.rotation.w);
+    camera.updateMatrixWorld(true);
+    camera.projectionMatrix.fromArray(r.intrinsics); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    this.ok = r.trackingStatus !== 'LIMITED' && r.trackingReason !== 'INITIALIZING';
+    const camY = camera.position.y;
+    if (this.ok) {
+      // 화면 곳곳을 돌아가며 hitTest → 바닥(인식된 면·바닥 높이의 특징점)과 장애물(바닥보다 높은 특징점) 지도
+      for (let k = 0; k < 4; k++) {
+        const [sx, sy] = XR8_SAMPLES[this.si++ % XR8_SAMPLES.length];
+        const h = this._hit(sx, sy, ['DETECTED_SURFACE', 'FEATURE_POINT'])[0]; if (!h) continue;
+        this._p.set(h.position.x, h.position.y, h.position.z);
+        let ny = 1;
+        if (h.type === 'DETECTED_SURFACE') ny = this._n.set(0, 1, 0).applyQuaternion(this._q.set(h.rotation.x, h.rotation.y, h.rotation.z, h.rotation.w)).y;
+        else if (terrain.floorY !== null && h.position.y > terrain.floorY + 0.1) ny = 0;
+        terrain.addHit(this._p, ny, camY);
+      }
+      if (App.phase === 'scan' || App.phase === 'place') {
+        const hits = this._hit(0.5, 0.55, ['DETECTED_SURFACE', 'FEATURE_POINT', 'ESTIMATED_SURFACE']);
+        const h = hits.find(x => x.type === 'DETECTED_SURFACE') || hits.find(x => x.type === 'FEATURE_POINT') || hits[0];
+        if (h && h.position.y < camY - 0.6) {
+          if (h.type === 'ESTIMATED_SURFACE') terrain.addHit(this._p.set(h.position.x, h.position.y, h.position.z), 1, camY);
+          const p = new V3(h.position.x, h.position.y, h.position.z);
+          App.reticle = App.reticle ? App.reticle.lerp(p, 0.35) : p;
+        } else App.reticle = null;
+      }
+    }
+    updateOwner(dt, camera.position, camera.quaternion, terrain.floorY ?? camY - 1.3);
+  }
+  get trackingText() { return !this.latest || this.reason === 'INITIALIZING' ? '공간 추적 준비 중… 폰을 천천히 좌우로 움직여 주세요' : this.status === 'LIMITED' ? '추적이 불안정해요. 밝고 무늬 있는 바닥을 비춰 주세요' : ''; }
+  exit() {
+    try { this.XR8.stop(); } catch (e) {}
+    try { this.XR8.clearCameraPipelineModules(); } catch (e) {}
+    removeEventListener('resize', this._resize);
+    $('#c').removeEventListener('pointerup', this._pu);
+    renderer.setAnimationLoop(loop);
+    mapOcc.mesh.count = 0;
+    look.stop();
+  }
+}
+
 /* ---------- 모드: 안드로이드 WebXR AR (진짜 지형 인식) ---------- */
 class ARMode {
   async start() {
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay', 'light-estimation', 'camera-access'],
-      domOverlay: { root: $('#overlay') }
+      optionalFeatures: ['dom-overlay', 'light-estimation', 'camera-access', 'depth-sensing'],
+      domOverlay: { root: $('#overlay') },
+      depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'unsigned-short', 'float32'] }
     });
     this.session = session;
+    // three.js 0.170은 휴대폰 AR에서 depth-sensing을 켜면 내부에서 오류가 나므로, 깊이는 직접 처리하고 three에는 숨김
+    try {
+      const feats = session.enabledFeatures;
+      this.depth = !!(feats && feats.includes('depth-sensing'));
+      if (this.depth) Object.defineProperty(session, 'enabledFeatures', { value: feats.filter(f => f !== 'depth-sensing'), configurable: true });
+    } catch (e) { this.depth = false; }
     renderer.xr.setReferenceSpaceType('local');
     renderer.xr.setFramebufferScaleFactor(0.8); // 카메라 영상만큼 살짝 부드럽게 + 성능
     await renderer.xr.setSession(session);
@@ -1899,6 +2251,7 @@ class ARMode {
       if (i === 0 && ny > 0.85 && terrain.floorY !== null && Math.abs(P.y - terrain.floorY) < 0.1) center = this._p.clone();
     }
     App.reticle = center;
+    if (this.depth && App.phase === 'walk') { if (!depthOcc.update(frame, pose.views[0], this.session) && depthOcc.miss > 30) this.depth = false; }
     updateOwner(dt, this.camPos, this.camQ, terrain.floorY ?? this.camPos.y - 1.3);
     if (App.estimating) {
       const dl = xrLight.directionalLight;
@@ -1918,6 +2271,7 @@ class ARMode {
     if (s) s.end().catch(() => {});
     this.sources = [];
     sunDir.set(0.45, 1, 0.38).normalize();
+    depthOcc.stop(); mapOcc.mesh.count = 0;
     look.stop();
   }
 }
@@ -2020,8 +2374,8 @@ class SceneLook {
     t.illum.setRGB(ir / il, ig / il, ib / il).lerp(new THREE.Color(1, 1, 1), 0.3);
     this.has = true;
   }
-  sampleVideo(v) {
-    if (!v.videoWidth) return;
+  sampleVideo(v, cw, ch) {
+    if (!(cw || v.videoWidth)) return;
     const portrait = innerHeight >= innerWidth;
     const w = portrait ? 36 : 48, h = portrait ? 48 : 36;
     if (this.cv.width !== w) { this.cv.width = w; this.cv.height = h; }
@@ -2033,6 +2387,7 @@ class SceneLook {
     this.timer -= dt; if (this.timer > 0) return; this.timer = 0.3;
     const m = App.mode;
     if (m instanceof CamMode) this.sampleVideo($('#cam'));
+    else if (m instanceof XR8Mode) { const c = $('#xrcanvas'); if (c.width > 2) this.sampleVideo(c, c.width, c.height); }
     else if (m instanceof ARMode && frame && m.session) {
       const px = this.xr.sample(m.session, frame, m.ref);
       if (px) this.analyze(px, this.xr.W, this.xr.H, false);
@@ -2045,7 +2400,7 @@ class SceneLook {
     c.lum = lerp(c.lum, t.lum, k); c.contrast = lerp(c.contrast, t.contrast, k);
     for (const key of ['illum', 'avg', 'top', 'ground']) c[key].lerp(t[key], k);
     const expo = clamp(Math.pow(c.lum / 0.45, 0.9), 0.3, 1.3);
-    const isCam = App.mode instanceof CamMode;
+    const isCam = App.mode instanceof CamMode || App.mode instanceof XR8Mode;
     if (App.estimating) {
       // ARCore가 빛 방향·색·주변광·반사를 줌 → 그림자 진하기만 직사광/주변광 비율로
       const sh = xrLight.lightProbe.sh.coefficients[0];
@@ -2090,7 +2445,7 @@ const look = new SceneLook();
 
 
 /* ---------- 강아지 생성 ---------- */
-const SHELLS = MOBILE ? 14 : 18;
+const SHELLS = MOBILE ? 16 : 20;
 const _a1 = new V3(), _a2 = new V3();
 let dog = null, brain = null;
 const ctx = {
@@ -2102,7 +2457,8 @@ const ctx = {
 };
 function buildDog(initial) {
   if (dog) dog.dispose();
-  dog = new Dog(App.breed, App.sex, SHELLS);
+  dog = new Dog(App.breed, App.sex, SHELLS, { collar: App.collar });
+  leash.setColor(App.collar);
   dog.root.traverse(o => { o.frustumCulled = false; });
   scene.add(dog.root);
   ctx.name = App.name;
@@ -2154,6 +2510,17 @@ function startCamera() {
     setMode(m); buildDog('ghost'); dog.root.visible = false;
     App.phase = 'place'; $('#guide').hidden = false; $('#guideBarWrap').hidden = true; $('#heightCtl').hidden = false;
   }).catch(e => { toast('카메라를 켤 수 없어요. 미리보기로 열게요 (' + (e.message || e.name || e) + ')'); startPreview(); });
+}
+function startXR8() {
+  sfx.init();
+  const m = new XR8Mode();
+  const p = m.start(); // 동작 센서 권한은 탭 직후 바로
+  enterWalkUI();
+  setText('#stText', '공간 추적 엔진을 불러오는 중…');
+  p.then(() => {
+    setMode(m); buildDog('ghost'); dog.root.visible = false;
+    App.phase = 'scan'; $('#guide').hidden = false; $('#guideBarWrap').hidden = false;
+  }).catch(e => { toast('공간 추적을 못 써서 간이 카메라 모드로 열게요 (' + (e.message || e) + ')'); startCamera(); });
 }
 function startPreview() {
   sfx.init();
@@ -2208,6 +2575,14 @@ function toast(s) { const el = $('#toast'); el.textContent = s; el.classList.add
 function fmtTime(s) { s = Math.floor(s); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
 function fmtDist(m) { return m < 1000 ? Math.round(m) + 'm' : (m / 1000).toFixed(2) + 'km'; }
 
+function renderSwatches() {
+  $('#swatches').innerHTML = LEASH_COLORS.map(c => `<button class="sw" data-c="${c.c}" aria-label="${c.name}" aria-pressed="${c.c === App.collar}" style="background:${c.c}"></button>`).join('');
+  setText('#cname', (LEASH_COLORS.find(c => c.c === App.collar) || LEASH_COLORS[0]).name);
+}
+$('#swatches').addEventListener('click', e => {
+  const b = e.target.closest('.sw'); if (!b) return;
+  App.collar = b.dataset.c; renderSwatches(); buildDog('menu'); dog.teleport(new V3(0, 0, 0), 0.5);
+});
 function renderBreeds() {
   $('#breeds').innerHTML = BREED_KEYS.map(k => {
     const B = BREEDS[k];
@@ -2267,7 +2642,13 @@ async function detectSupport() {
   } else if (ar) {
     $('#support').innerHTML = '<b>이 기기는 AR을 지원해요.</b> 바닥을 스캔해서 실제 크기로 강아지를 놓아요.';
     btn.textContent = 'AR 산책 시작'; btn.onclick = () => startAR();
-  } else if (hasCam && (MOBILE || ios || force)) {
+  } else if (hasCam && (MOBILE || ios) && !force) {
+    $('#support').innerHTML = ios
+      ? '<b>아이폰은 8th Wall 엔진으로 공간을 추적해요.</b> 폰을 움직여도 강아지가 실제 그 자리에 있어요. 처음엔 엔진(약 11MB)을 내려받아요.'
+      : '<b>이 기기는 WebXR AR이 없어서 8th Wall 엔진으로 공간을 추적해요.</b>';
+    btn.textContent = 'AR 산책 시작'; btn.onclick = () => startXR8();
+    loadXR8().catch(() => {}); // 미리 내려받기
+  } else if (hasCam && force) {
     $('#support').innerHTML = ios
       ? '<b>아이폰은 카메라 모드로 실행돼요.</b> 아이폰 브라우저가 아직 WebXR AR을 지원하지 않아서, 자이로와 걸음 감지로 바닥을 추정해요. 크기는 내 키로 맞춰요.'
       : force ? '<b>카메라 시험 모드예요.</b> 이 컴퓨터의 웹캠으로 카메라 모드를 실행해요.'
@@ -2292,7 +2673,7 @@ function loop(time, frame) {
     if (ph === 'scan') {
       const a = terrain.area;
       $('#guideBar').style.width = Math.min(100, a / 0.6 * 100) + '%';
-      setText('#guideText', terrain.floorY === null ? '휴대폰을 바닥 쪽으로 향하고 천천히 좌우로 움직여 주세요' : '바닥을 찾았어요! 조금 더 넓게 비춰 주세요');
+      setText('#guideText', App.mode.trackingText || (terrain.floorY === null ? '휴대폰을 바닥 쪽으로 향하고 천천히 좌우로 움직여 주세요' : '바닥을 찾았어요! 조금 더 넓게 비춰 주세요'));
       setText('#stText', '지형 스캔 중');
       if (a >= 0.6 && App.reticle) { App.phase = 'place'; }
     }
@@ -2329,6 +2710,7 @@ function loop(time, frame) {
   sun.target.position.copy(dog.pos); sun.position.copy(dog.pos).addScaledVector(sunDir, 3);
   scanDots.sync(terrain);
   if (App.pingT > 0) { App.pingT -= dt; const k = 1 - App.pingT / 0.7; ping.scale.setScalar(1 + k * 1.5); ping.material.opacity = (1 - k) * 0.9; }
+  if (ph === 'walk' && ((App.mode instanceof ARMode && !depthOcc.active) || App.mode instanceof XR8Mode)) mapOcc.sync(terrain, dt);
   look.apply(dt);
   renderer.render(scene, camera);
   look.sample(dt, frame);
@@ -2344,11 +2726,12 @@ function loop(time, frame) {
 }
 
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); App.mode?.resize?.(); });
-renderBreeds();
+App.collar = LEASH_COLORS[0].c;
+renderBreeds(); renderSwatches();
 showHome();
 detectSupport();
 renderer.setAnimationLoop(loop);
-window.__app = { startCamera, look, GRADE, App, get dog() { return dog; }, get brain() { return brain; }, terrain, camera, renderer, loop, leash };
+window.__app = { startCamera, startXR8, loadXR8, TerrainMap, look, GRADE, App, mapOcc, depthOcc, updateOwner, scene, get dog() { return dog; }, get brain() { return brain; }, terrain, camera, renderer, loop, leash };
 
 </script>
 </body>

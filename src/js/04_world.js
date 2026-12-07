@@ -16,6 +16,7 @@ class TerrainMap {
       if (ny > 0.85 && p.y < camY - 0.75) this.floorY = p.y; else return;
     }
     const c = this.cellAt(p.x, p.z, true);
+    if (p.y - this.floorY > 0.08 && p.y - this.floorY < 2.5) { c.top = c.top === undefined ? p.y : Math.max(c.top, p.y); c.ohits = (c.ohits || 0) + 1; }
     if (ny > 0.85) {
       c.h = c.n ? lerp(c.h, p.y, 0.2) : p.y; c.n++;
       if (Math.abs(p.y - this.floorY) < 0.15) this.floorY = lerp(this.floorY, p.y, 0.01);
@@ -106,13 +107,24 @@ function makeReticle() {
 }
 
 /* ---------- 리드줄: 베를레 로프 + 튜브 메시 ---------- */
+function leashTexture(color) {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+  const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 64, 32);
+  x.fillStyle = 'rgba(255,255,255,.92)';
+  for (const [cx, cy] of [[16, 8], [48, 24], [48, -8], [16, 40]]) { x.beginPath(); x.arc(cx, cy, 5.5, 0, Math.PI * 2); x.fill(); }
+  x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(0, 30, 64, 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
 class Leash {
-  constructor(len = 1.8, n = 26, radius = 0.0042) {
+  constructor(len = 1.8, n = 26, radius = 0.0048, color = '#f39ab6') {
     this.len = len; this.n = n; this.seg = len / n; this.r = radius; this.radial = 6;
     this.p = []; this.o = [];
     for (let i = 0; i <= n; i++) { this.p.push(new V3()); this.o.push(new V3()); }
     const R = this.radial, verts = (n + 1) * R;
     this.pos = new Float32Array(verts * 3); this.nor = new Float32Array(verts * 3);
+    const uv = new Float32Array(verts * 2);
+    for (let i = 0; i <= n; i++) for (let j = 0; j < R; j++) { const k = (i * R + j) * 2; uv[k] = i / n * (len / 0.045); uv[k + 1] = j / (R - 1); }
     const idx = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < R; j++) {
       const a = i * R + j, b = i * R + (j + 1) % R, c = (i + 1) * R + j, d = (i + 1) * R + (j + 1) % R;
@@ -121,9 +133,19 @@ class Leash {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
-    this.mesh = new THREE.Mesh(geo, gradeMat(new THREE.MeshStandardMaterial({ color: 0xd8392b, roughness: 0.55 })));
+    this.mat = gradeMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, map: leashTexture(color) }));
+    this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.layers.enable(1);
+    // 목줄 쪽 끝: 은색 스냅 고리
+    const metal = gradeMat(new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.22 }));
+    this.clip = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0042, 0.026, 12).translate(0, 0.013, 0), metal);
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.0055, 0.0014, 8, 18, Math.PI * 1.6), metal); hook.position.y = -0.003; hook.rotation.z = Math.PI * 0.7;
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.012, 14).translate(0, 0.032, 0), this.mat);
+    this.clip.add(body, hook, sleeve); this.clip.traverse(o => { o.castShadow = true; o.layers.enable(1); });
+    this.mesh.add(this.clip);
     this.tension = 0;
   }
   reset(a, b) { for (let i = 0; i <= this.n; i++) { this.p[i].lerpVectors(a, b, i / this.n); this.o[i].copy(this.p[i]); } }
@@ -150,7 +172,11 @@ class Leash {
     }
     this.tension = a.distanceTo(b) / this.len;
     this._geo();
+    const e = this.p[n], e2 = this.p[n - 2];
+    this.clip.position.copy(e);
+    this.clip.quaternion.setFromUnitVectors(UP, new V3().subVectors(e2, e).normalize());
   }
+  setColor(c) { this.mat.map?.dispose(); this.mat.map = leashTexture(c); this.mat.needsUpdate = true; }
   _geo() {
     const n = this.n, R = this.radial, t = new V3(), nn = new V3(), bb = new V3(), tmp = new V3();
     for (let i = 0; i <= n; i++) {

@@ -1,5 +1,5 @@
 /* ---------- 강아지 생성 ---------- */
-const SHELLS = MOBILE ? 14 : 18;
+const SHELLS = MOBILE ? 16 : 20;
 const _a1 = new V3(), _a2 = new V3();
 let dog = null, brain = null;
 const ctx = {
@@ -11,7 +11,8 @@ const ctx = {
 };
 function buildDog(initial) {
   if (dog) dog.dispose();
-  dog = new Dog(App.breed, App.sex, SHELLS);
+  dog = new Dog(App.breed, App.sex, SHELLS, { collar: App.collar });
+  leash.setColor(App.collar);
   dog.root.traverse(o => { o.frustumCulled = false; });
   scene.add(dog.root);
   ctx.name = App.name;
@@ -63,6 +64,17 @@ function startCamera() {
     setMode(m); buildDog('ghost'); dog.root.visible = false;
     App.phase = 'place'; $('#guide').hidden = false; $('#guideBarWrap').hidden = true; $('#heightCtl').hidden = false;
   }).catch(e => { toast('카메라를 켤 수 없어요. 미리보기로 열게요 (' + (e.message || e.name || e) + ')'); startPreview(); });
+}
+function startXR8() {
+  sfx.init();
+  const m = new XR8Mode();
+  const p = m.start(); // 동작 센서 권한은 탭 직후 바로
+  enterWalkUI();
+  setText('#stText', '공간 추적 엔진을 불러오는 중…');
+  p.then(() => {
+    setMode(m); buildDog('ghost'); dog.root.visible = false;
+    App.phase = 'scan'; $('#guide').hidden = false; $('#guideBarWrap').hidden = false;
+  }).catch(e => { toast('공간 추적을 못 써서 간이 카메라 모드로 열게요 (' + (e.message || e) + ')'); startCamera(); });
 }
 function startPreview() {
   sfx.init();
@@ -117,6 +129,14 @@ function toast(s) { const el = $('#toast'); el.textContent = s; el.classList.add
 function fmtTime(s) { s = Math.floor(s); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
 function fmtDist(m) { return m < 1000 ? Math.round(m) + 'm' : (m / 1000).toFixed(2) + 'km'; }
 
+function renderSwatches() {
+  $('#swatches').innerHTML = LEASH_COLORS.map(c => `<button class="sw" data-c="${c.c}" aria-label="${c.name}" aria-pressed="${c.c === App.collar}" style="background:${c.c}"></button>`).join('');
+  setText('#cname', (LEASH_COLORS.find(c => c.c === App.collar) || LEASH_COLORS[0]).name);
+}
+$('#swatches').addEventListener('click', e => {
+  const b = e.target.closest('.sw'); if (!b) return;
+  App.collar = b.dataset.c; renderSwatches(); buildDog('menu'); dog.teleport(new V3(0, 0, 0), 0.5);
+});
 function renderBreeds() {
   $('#breeds').innerHTML = BREED_KEYS.map(k => {
     const B = BREEDS[k];
@@ -176,7 +196,13 @@ async function detectSupport() {
   } else if (ar) {
     $('#support').innerHTML = '<b>이 기기는 AR을 지원해요.</b> 바닥을 스캔해서 실제 크기로 강아지를 놓아요.';
     btn.textContent = 'AR 산책 시작'; btn.onclick = () => startAR();
-  } else if (hasCam && (MOBILE || ios || force)) {
+  } else if (hasCam && (MOBILE || ios) && !force) {
+    $('#support').innerHTML = ios
+      ? '<b>아이폰은 8th Wall 엔진으로 공간을 추적해요.</b> 폰을 움직여도 강아지가 실제 그 자리에 있어요. 처음엔 엔진(약 11MB)을 내려받아요.'
+      : '<b>이 기기는 WebXR AR이 없어서 8th Wall 엔진으로 공간을 추적해요.</b>';
+    btn.textContent = 'AR 산책 시작'; btn.onclick = () => startXR8();
+    loadXR8().catch(() => {}); // 미리 내려받기
+  } else if (hasCam && force) {
     $('#support').innerHTML = ios
       ? '<b>아이폰은 카메라 모드로 실행돼요.</b> 아이폰 브라우저가 아직 WebXR AR을 지원하지 않아서, 자이로와 걸음 감지로 바닥을 추정해요. 크기는 내 키로 맞춰요.'
       : force ? '<b>카메라 시험 모드예요.</b> 이 컴퓨터의 웹캠으로 카메라 모드를 실행해요.'
@@ -201,7 +227,7 @@ function loop(time, frame) {
     if (ph === 'scan') {
       const a = terrain.area;
       $('#guideBar').style.width = Math.min(100, a / 0.6 * 100) + '%';
-      setText('#guideText', terrain.floorY === null ? '휴대폰을 바닥 쪽으로 향하고 천천히 좌우로 움직여 주세요' : '바닥을 찾았어요! 조금 더 넓게 비춰 주세요');
+      setText('#guideText', App.mode.trackingText || (terrain.floorY === null ? '휴대폰을 바닥 쪽으로 향하고 천천히 좌우로 움직여 주세요' : '바닥을 찾았어요! 조금 더 넓게 비춰 주세요'));
       setText('#stText', '지형 스캔 중');
       if (a >= 0.6 && App.reticle) { App.phase = 'place'; }
     }
@@ -238,6 +264,7 @@ function loop(time, frame) {
   sun.target.position.copy(dog.pos); sun.position.copy(dog.pos).addScaledVector(sunDir, 3);
   scanDots.sync(terrain);
   if (App.pingT > 0) { App.pingT -= dt; const k = 1 - App.pingT / 0.7; ping.scale.setScalar(1 + k * 1.5); ping.material.opacity = (1 - k) * 0.9; }
+  if (ph === 'walk' && ((App.mode instanceof ARMode && !depthOcc.active) || App.mode instanceof XR8Mode)) mapOcc.sync(terrain, dt);
   look.apply(dt);
   renderer.render(scene, camera);
   look.sample(dt, frame);
@@ -253,8 +280,9 @@ function loop(time, frame) {
 }
 
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); App.mode?.resize?.(); });
-renderBreeds();
+App.collar = LEASH_COLORS[0].c;
+renderBreeds(); renderSwatches();
 showHome();
 detectSupport();
 renderer.setAnimationLoop(loop);
-window.__app = { startCamera, look, GRADE, App, get dog() { return dog; }, get brain() { return brain; }, terrain, camera, renderer, loop, leash };
+window.__app = { startCamera, startXR8, loadXR8, TerrainMap, look, GRADE, App, mapOcc, depthOcc, updateOwner, scene, get dog() { return dog; }, get brain() { return brain; }, terrain, camera, renderer, loop, leash };

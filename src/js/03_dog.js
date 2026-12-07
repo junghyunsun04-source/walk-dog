@@ -13,7 +13,10 @@ const _m3 = new THREE.Matrix4();
 const XAXIS = new V3(1, 0, 0);
 
 const MATS = {
-  nose: c => gradeMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.42 })),
+  nose: c => gradeMat(new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.3 })),
+  rim: gradeMat(new THREE.MeshStandardMaterial({ color: 0x1c1310, roughness: 0.7 })),
+  glint: gradeMat(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })),
+  metal: gradeMat(new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.2 })),
   eye: gradeMat(new THREE.MeshPhysicalMaterial({ color: 0x0b0706, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04 })),
   tongue: gradeMat(new THREE.MeshStandardMaterial({ color: 0xd46a77, roughness: 0.32 })),
   mouth: gradeMat(new THREE.MeshStandardMaterial({ color: 0x3a1515, roughness: 0.6 })),
@@ -21,8 +24,31 @@ const MATS = {
   tag: gradeMat(new THREE.MeshStandardMaterial({ color: 0xe8c45a, metalness: 0.9, roughness: 0.25 }))
 };
 
+/* 귀여운 소품: 리본, 하트 이름표 */
+const accMat = (c, r = 0.5) => { const m = gradeMat(new THREE.MeshStandardMaterial({ color: c, roughness: r })); m.userData.acc = true; return m; };
+function makeBow(color, size) {
+  const g = new THREE.Group(), m = accMat(color, 0.55);
+  for (const sd of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.21, 10, 20), m);
+    loop.scale.set(1, 0.66, 0.5); loop.position.set(sd * 0.56, 0.02, 0); loop.rotation.z = sd * 0.22; g.add(loop);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.8, 0.1), m);
+    tail.position.set(sd * 0.26, -0.52, 0.03); tail.rotation.z = sd * 0.38; g.add(tail);
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), m); knot.scale.set(0.95, 1.1, 0.75); g.add(knot);
+  g.scale.setScalar(size); return g;
+}
+function heartGeo(size) {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.42); sh.bezierCurveTo(-0.08, -0.3, -0.5, -0.06, -0.5, 0.2); sh.bezierCurveTo(-0.5, 0.46, -0.2, 0.56, 0, 0.34);
+  sh.bezierCurveTo(0.2, 0.56, 0.5, 0.46, 0.5, 0.2); sh.bezierCurveTo(0.5, -0.06, 0.08, -0.3, 0, -0.42);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 3, curveSegments: 14 });
+  g.center(); g.scale(size, size, size); return g;
+}
+
 class Dog {
-  constructor(key, sex = 'm', shells = 16) {
+  constructor(key, sex = 'm', shells = 16, opts = {}) {
+    this.color = opts.collar || '#f39ab6';
+    this.combU = { value: new V3() };
     this.key = key; this.B = BREEDS[key]; this.sex = sex; this.shells = shells;
     this.root = new THREE.Group(); this.root.name = 'dog';
     this.proxies = []; this.furMats = []; this.eyes = []; this.ears = []; this.legs = []; this.tailSegs = [];
@@ -35,7 +61,7 @@ class Dog {
     const F = this.B.fur;
     const mat = makeFurMaterial({
       root: o.root || F.root, tip: o.tip || F.tip, len: F.len * mul, dens: F.dens * (o.dens || 1),
-      droop: o.droop ?? F.droop, curl: o.curl ?? F.curl, shells: this.shells
+      droop: o.droop ?? F.droop, curl: o.curl ?? F.curl, shells: this.shells, combU: this.combU, combK: o.comb ?? 0.6
     });
     this.furMats.push(mat);
     const g = new THREE.Group();
@@ -63,10 +89,10 @@ class Dog {
 
     const body = this.body = new THREE.Group();
     body.position.y = this.bodyY; this.root.add(body);
-    this.torso = this._fur(body, ell(w, h, l), 1);
-    this.chest = this._fur(body, ell(w * 1.02, h * 1.04, h * 0.95), F.ruff);
+    this.torso = this._fur(body, ell(w, h, l), 1, { comb: 1 });
+    this.chest = this._fur(body, ell(w * 1.02, h * 1.04, h * 0.95), F.ruff, { comb: 0.8 });
     this.chest.position.set(0, -h * 0.04, l * 0.55);
-    const rump = this._fur(body, ell(w * 0.98, h * 0.95, h * 0.92), 1);
+    const rump = this._fur(body, ell(w * 0.98, h * 0.95, h * 0.92), 1, { comb: 1 });
     rump.position.set(0, -h * 0.02, -l * 0.6);
 
     /* 목 */
@@ -74,33 +100,51 @@ class Dog {
     this.neckRest = 0.95;
     const neck = this.neck = new THREE.Group(); neck.rotation.order = 'YXZ';
     neck.position.set(0, h * 0.5, l * 0.78); body.add(neck);
-    const nm = this._fur(neck, ell(nr, nr * 1.05, nl * 0.75 + 0.01), F.ruff * 0.95);
+    const nm = this._fur(neck, ell(nr, nr * 1.05, nl * 0.75 + 0.01), F.ruff * 0.95, { comb: 0.6 });
     nm.position.z = nl * 0.45;
-    const collarR = nr * 1.03 + fl * F.ruff * 0.42;
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(collarR, 0.0045 * this.sc, 8, 36), MATS.collar);
-    collar.position.z = nl * 0.22; neck.add(collar);
-    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.0015, 16), MATS.tag);
-    tag.rotation.x = Math.PI / 2; tag.position.set(0, -collarR - 0.006, nl * 0.22); neck.add(tag);
-    this.collarAnchor = new THREE.Object3D(); this.collarAnchor.position.set(0, collarR, nl * 0.22); neck.add(this.collarAnchor);
+    /* 목줄: 두툼한 파스텔 밴드 + D링 + 리본 + 하트 이름표 */
+    const collarR = nr * 1.04 + fl * F.ruff * (F.ruff > 1.3 ? 0.28 : 0.5), cz = nl * 0.22, sc = this.sc;
+    this.collarMat = accMat(this.color, 0.48);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(collarR, 0.0052 * sc, 10, 44), this.collarMat);
+    band.scale.z = 1.7; band.position.z = cz; neck.add(band);
+    const dring = new THREE.Mesh(new THREE.TorusGeometry(0.0058 * sc, 0.0013 * sc, 8, 20), MATS.metal);
+    dring.rotation.y = Math.PI / 2; dring.position.set(0, collarR + 0.0055 * sc, cz); neck.add(dring);
+    this.collarAnchor = new THREE.Object3D(); this.collarAnchor.position.set(0, collarR + 0.01 * sc, cz); neck.add(this.collarAnchor);
+    const bowOut = Math.max(collarR + 0.006, nr + fl * F.ruff * 0.78);
+    const bow = makeBow(this.color, 0.017 * sc); bow.rotation.x = Math.PI / 2; bow.position.set(0, -bowOut, cz + 0.002); neck.add(bow);
+    this.tagPivot = new THREE.Group(); this.tagPivot.position.set(0, -bowOut - 0.004, cz - 0.002); neck.add(this.tagPivot);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0028 * sc, 0.0008 * sc, 6, 14), MATS.metal); ring.position.y = -0.003 * sc; this.tagPivot.add(ring);
+    const heart = new THREE.Mesh(heartGeo(0.017 * sc), MATS.tag); heart.position.y = -0.0115 * sc; this.tagPivot.add(heart);
+    this.tagSwing = new V3(0, -1, 0);
 
     /* 머리 */
     const head = this.head = new THREE.Group(); head.rotation.order = 'YXZ';
     head.position.z = nl; neck.add(head);
     const hr = B.headR;
     this.cranC = new V3(0, hr * 0.3, hr * 0.25);
-    const cran = this._fur(head, ell(hr, hr * 0.95, hr * 0.98), F.head);
+    const cran = this._fur(head, ell(hr, hr * 0.95, hr * 0.98), F.head, { comb: 0.45 });
     cran.position.copy(this.cranC);
     const [mx, my, mz] = B.muzzle;
     const mzc = new V3(0, this.cranC.y - hr * 0.4, this.cranC.z + hr * 0.78 + mz * 0.5);
-    const muz = this._fur(head, ell(mx, my, mz), F.muzzle);
+    const muz = this._fur(head, ell(mx, my, mz), F.muzzle, { comb: 0.25 });
     muz.position.copy(mzc);
     const nose = this.nose = new THREE.Mesh(ell(B.noseR * 1.15, B.noseR * 0.85, B.noseR * 0.8, 16, 12), MATS.nose(B.nose));
     nose.position.set(0, mzc.y + my * 0.45, mzc.z + mz * 0.95 + fl * F.muzzle * 0.5); head.add(nose);
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(B.eye, 16, 12), MATS.eye);
+      // 눈: 촉촉한 까만 눈 + 아이라인(눈가 테두리) + 반짝이
+      const e = new THREE.Group(), r = B.eye;
       const dir = new V3(s * 0.45, 0.04, 0.89).normalize();
       e.position.copy(this.cranC).addScaledVector(dir, hr + fl * F.head * 0.72);
+      e.quaternion.setFromUnitVectors(new V3(0, 0, 1), dir);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), MATS.eye); e.add(ball);
+      const rim = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), MATS.rim); rim.scale.set(1.32, 1.24, 0.6); rim.position.z = -r * 0.42; e.add(rim);
+      const gl = new THREE.Mesh(new THREE.SphereGeometry(r * 0.22, 10, 8), MATS.glint);
+      gl.position.copy(new V3(r * 0.34, r * 0.4, r * 0.86).applyQuaternion(e.quaternion.clone().invert())); e.add(gl);
       head.add(e); this.eyes.push(e);
+    }
+    if (this.key === 'maltese') { // 말티즈 하면 머리 위 리본
+      const tb = makeBow(this.color, 0.02 * this.sc);
+      tb.position.copy(this.cranC).add(new V3(0, hr * 0.92 + fl * F.head * 0.55, -hr * 0.12)); tb.rotation.x = -0.35; head.add(tb);
     }
     const mouth = new THREE.Mesh(ell(mx * 0.72, my * 0.3, mz * 0.8, 14, 10), MATS.mouth);
     mouth.position.set(0, mzc.y - my * 0.5, mzc.z); head.add(mouth);
@@ -118,12 +162,12 @@ class Dog {
       const ep = new THREE.Group(); ep.rotation.order = 'ZXY';
       if (E.type === 'drop') {
         ep.position.copy(this.cranC).add(new V3(s * hr * 0.74, hr * 0.42, -hr * 0.05));
-        const em = this._fur(ep, ell(E.t, E.len * 0.5, E.w * 0.5), E.fur, { droop: F.droop + 0.3, shadow: false });
+        const em = this._fur(ep, ell(E.t, E.len * 0.5, E.w * 0.5), E.fur, { droop: F.droop + 0.3, shadow: false, comb: 0 });
         em.position.set(s * E.t * 0.7, -E.len * 0.42, 0);
       } else {
         ep.position.copy(this.cranC).add(new V3(s * hr * 0.5, hr * 0.8, -hr * 0.15));
         const cone = new THREE.ConeGeometry(E.w * 0.5, E.len, 14, 4).translate(0, E.len * 0.5, 0).scale(1, 1, 0.55);
-        this._fur(ep, cone, E.fur, { shadow: false });
+        this._fur(ep, cone, E.fur, { shadow: false, comb: 0 });
       }
       head.add(ep);
       this.ears.push({ g: ep, s, drop: E.type === 'drop', x: 0, z: 0, vx: 0, vz: 0 });
@@ -138,11 +182,11 @@ class Dog {
       const total = drop * (d.front ? 1.04 : 1.1);
       const a = total * (d.front ? 0.52 : 0.5), b = total - a;
       const upper = new THREE.Group(); hip.add(upper);
-      this._fur(upper, capsule(B.legR * (d.front ? 1.0 : 1.35), a), F.leg * (d.front ? 1 : 1.2));
+      this._fur(upper, capsule(B.legR * (d.front ? 1.0 : 1.35), a), F.leg * (d.front ? 1 : 1.2), { comb: 0.35 });
       const lower = new THREE.Group(); lower.position.y = -a; upper.add(lower);
-      this._fur(lower, capsule(B.legR * 0.85, b), F.leg * 0.9);
+      this._fur(lower, capsule(B.legR * 0.88, b), F.leg * 0.95, { comb: 0.15 });
       const paw = new THREE.Group(); paw.position.y = -b; lower.add(paw);
-      const pm = this._fur(paw, ell(B.pawR * 0.95, B.pawR * 0.7, B.pawR * 1.25, 16, 10), F.leg * 0.8, { shadow: false });
+      const pm = this._fur(paw, ell(B.pawR * 1.05, B.pawR * 0.75, B.pawR * 1.25, 16, 10), F.leg * 0.85, { shadow: false, comb: 0 });
       pm.position.set(0, -B.pawR * 0.1, B.pawR * 0.35);
       this.legs.push({ ...d, hip, upper, lower, paw, a, b, at, neutral: new V3(at.x, 0, at.z), flex: 0 });
     }
@@ -157,11 +201,11 @@ class Dog {
       const g = new THREE.Group(); if (i > 0) g.position.z = segLen; parent.add(g);
       const r = T.r * (1 - i * 0.22);
       const mul = T.type === 'plume' ? T.fur * (0.75 + i * 0.25) : T.fur;
-      const m = this._fur(g, ell(r, r, segLen * 0.62), mul, { droop: T.type === 'curl' ? 0.95 : F.droop + 0.15, shadow: false });
+      const m = this._fur(g, ell(r, r, segLen * 0.62), mul, { droop: T.type === 'curl' ? 0.95 : F.droop + 0.15, shadow: false, comb: 0 });
       m.position.z = segLen * 0.5;
       this.tailSegs.push(g); parent = g;
     }
-    if (T.type === 'pom') { const pom = this._fur(parent, ell(0.019, 0.019, 0.019), 1.35, { shadow: false }); pom.position.z = segLen * 1.05; }
+    if (T.type === 'pom') { const pom = this._fur(parent, ell(0.019, 0.019, 0.019), 1.35, { shadow: false, comb: 0 }); pom.position.z = segLen * 1.05; }
     this.tailRest = T.type === 'curl' ? [1.15, 0.8, 0.65] : T.type === 'plume' ? [1.4, 0.55, 0.4] : [0.8, 0.15];
 
     this.root.updateMatrixWorld(true);
@@ -318,6 +362,7 @@ class Dog {
 
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.yaw, 0);
+    this.combU.value.set(-fw.x * 0.55, -0.12, -fw.z * 0.55);
     this.body.position.set(0, this.bodyY + dy + bob, dz);
     this.body.rotation.set(-(pitch + pOsc), 0, roll + rOsc + shakeRoll);
     this.root.updateMatrixWorld(true);
@@ -384,6 +429,12 @@ class Dog {
       L.paw.quaternion.copy(_q2).multiply(_q3);
       if (L.front && L.flex > 0.01) L.paw.quaternion.multiply(_q1.setFromAxisAngle(XAXIS, L.flex * gw * 1.1));
     }
+
+    /* 하트 이름표: 늘 아래로 매달리고 움직임에 따라 살랑 */
+    this.neck.getWorldQuaternion(_q1).invert();
+    const hang = _v1.copy(DOWN).applyQuaternion(_q1);
+    this.tagSwing.lerp(hang, 1 - Math.exp(-9 * dt));
+    this.tagPivot.quaternion.setFromUnitVectors(DOWN, _v2.copy(this.tagSwing).normalize());
 
     /* 꼬리 */
     A.wagAmp = damp(A.wagAmp, A.wagAmpT, 4, dt); A.wagFreq = damp(A.wagFreq, A.wagFreqT, 3, dt);
@@ -465,6 +516,7 @@ class Dog {
     bone.updateMatrixWorld(true);
   }
 
+  setColor(c) { this.color = c; this.collarMat.color.set(c); this.root.traverse(o => { if (o.material && o.material.userData.acc) o.material.color.set(c); }); }
   dispose() {
     this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     for (const m of this.furMats) m.dispose();

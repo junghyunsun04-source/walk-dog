@@ -30,7 +30,7 @@ function makeFurMaterial(o) {
   const u = {
     uLen: { value: o.len }, uDens: { value: o.dens }, uDroop: { value: o.droop }, uCurl: { value: o.curl },
     uRoot: { value: new THREE.Color(o.root) }, uTip: { value: new THREE.Color(o.tip) },
-    uShells: { value: o.shells }
+    uShells: { value: o.shells }, uComb: o.combU || { value: new THREE.Vector3() }, uCombK: { value: o.combK ?? 0.6 }
   };
   m.userData.u = u;
   m.customProgramCacheKey = () => 'fur-v1';
@@ -38,13 +38,15 @@ function makeFurMaterial(o) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-uniform float uLen; uniform float uDroop; uniform float uShells;
+uniform float uLen; uniform float uDroop; uniform float uShells; uniform vec3 uComb; uniform float uCombK;
 varying float vShell; varying vec3 vFurP;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vShell = float(gl_InstanceID) / max(uShells - 1.0, 1.0);
 vFurP = position;
-vec3 gObj = transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0);
-transformed += normalize(objectNormal) * uLen * vShell + gObj * (uLen * uDroop * vShell * vShell);`);
+mat3 w2o = transpose(mat3(modelMatrix));
+vec3 gObj = w2o * vec3(0.0, -1.0, 0.0);
+vec3 cObj = w2o * uComb;   // 털이 꼬리 쪽으로 눕는 결
+transformed += normalize(objectNormal) * uLen * vShell + (gObj * uDroop + cObj * uCombK) * (uLen * vShell * vShell);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uDens; uniform float uCurl; uniform vec3 uRoot; uniform vec3 uTip;
@@ -63,11 +65,11 @@ float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fra
   float len = mix(0.45, 1.0, h) * mix(0.78, 1.0, clump);
   if (vShell > 0.001) {
     if (vShell > len) discard;
-    float thick = 0.72 * (1.0 - vShell / len) + 0.07;
+    float thick = 0.66 * (1.0 - vShell / len) + 0.06;
     if (length(f) > thick) discard;
   }
   vec3 fc = mix(uRoot, uTip, smoothstep(0.0, 0.85, vShell));
-  fc *= mix(0.55, 1.0, smoothstep(0.0, 0.75, vShell)) * mix(0.9, 1.07, h);
+  fc *= mix(0.62, 1.0, smoothstep(0.0, 0.7, vShell)) * mix(0.92, 1.06, h);
   diffuseColor.rgb *= fc;
 }`);
     injectGrade(sh);

@@ -95,8 +95,8 @@ class SceneLook {
     t.illum.setRGB(ir / il, ig / il, ib / il).lerp(new THREE.Color(1, 1, 1), 0.3);
     this.has = true;
   }
-  sampleVideo(v) {
-    if (!v.videoWidth) return;
+  sampleVideo(v, cw, ch) {
+    if (!(cw || v.videoWidth)) return;
     const portrait = innerHeight >= innerWidth;
     const w = portrait ? 36 : 48, h = portrait ? 48 : 36;
     if (this.cv.width !== w) { this.cv.width = w; this.cv.height = h; }
@@ -108,6 +108,7 @@ class SceneLook {
     this.timer -= dt; if (this.timer > 0) return; this.timer = 0.3;
     const m = App.mode;
     if (m instanceof CamMode) this.sampleVideo($('#cam'));
+    else if (m instanceof XR8Mode) { const c = $('#xrcanvas'); if (c.width > 2) this.sampleVideo(c, c.width, c.height); }
     else if (m instanceof ARMode && frame && m.session) {
       const px = this.xr.sample(m.session, frame, m.ref);
       if (px) this.analyze(px, this.xr.W, this.xr.H, false);
@@ -120,7 +121,7 @@ class SceneLook {
     c.lum = lerp(c.lum, t.lum, k); c.contrast = lerp(c.contrast, t.contrast, k);
     for (const key of ['illum', 'avg', 'top', 'ground']) c[key].lerp(t[key], k);
     const expo = clamp(Math.pow(c.lum / 0.45, 0.9), 0.3, 1.3);
-    const isCam = App.mode instanceof CamMode;
+    const isCam = App.mode instanceof CamMode || App.mode instanceof XR8Mode;
     if (App.estimating) {
       // ARCore가 빛 방향·색·주변광·반사를 줌 → 그림자 진하기만 직사광/주변광 비율로
       const sh = xrLight.lightProbe.sh.coefficients[0];

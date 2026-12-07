@@ -26,12 +26,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 </head>
 <body>
 <video id="cam" playsinline muted autoplay></video>
+<canvas id="xrcanvas"></canvas>
 <canvas id="c"></canvas>
 
 <style>
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
 body.cam #cam{display:block}
+#xrcanvas{position:fixed;inset:0;width:100%;height:100%;display:none;background:#000}
+body.xr8{background:#000} body.xr8 #xrcanvas{display:block}
 #home{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
 #home[hidden]{display:none}
 .hero{padding:max(22px,env(safe-area-inset-top)) 22px 0;color:#fff}
@@ -51,6 +54,12 @@ body.cam #cam{display:block}
 .seg{display:flex;border:1.5px solid var(--line);border-radius:14px;overflow:hidden;height:48px;flex:none}
 .seg button{border:0;background:#fff;padding:0 14px;font-size:15px;color:var(--sub)}
 .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.colors{align-items:center;gap:10px}
+.lbl{font-size:14px;color:var(--sub);white-space:nowrap}
+.swatches{display:flex;gap:8px}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px var(--line);padding:0}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ink)}
+.cname{font-size:13px;color:var(--sub)}
 .primary{width:100%;height:54px;border:0;border-radius:16px;background:var(--red);color:#fff;font-size:17px;font-weight:700}
 .primary:disabled{opacity:.5}
 .ghost{width:100%;height:48px;margin-top:8px;border:1.5px solid var(--line);border-radius:16px;background:#fff;font-size:15px}
@@ -75,6 +84,7 @@ body.cam #cam{display:block}
       <label class="field"><span>이름</span><input id="dogName" value="코코" maxlength="8" autocomplete="off"></label>
       <div class="seg" id="sex"><button data-v="m" aria-pressed="true">남아</button><button data-v="f" aria-pressed="false">여아</button></div>
     </div>
+    <div class="row colors"><span class="lbl">목줄 색</span><div class="swatches" id="swatches"></div><span class="cname" id="cname"></span></div>
     <button class="primary" id="btnStart">AR 산책 시작</button>
     <button class="ghost" id="btnPreview">카메라 없이 미리보기</button>
     <p class="note" id="support">기기를 확인하는 중…</p>
@@ -110,6 +120,8 @@ body.cam #cam{display:block}
 #pad .f{grid-column:2;grid-row:1}#pad .l{grid-column:1;grid-row:2}#pad .b{grid-column:2;grid-row:2}#pad .r{grid-column:3;grid-row:2}
 .hint{position:absolute;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 52px);font-size:13px;border-radius:12px;padding:6px 10px}
 .hint[hidden]{display:none}
+.xr8note{display:none;position:absolute;left:0;right:0;bottom:max(2px,env(safe-area-inset-bottom));margin:0;text-align:center;font-size:9.5px;opacity:.75}
+body.xr8 .xr8note{display:block} body.xr8 .dock{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 12px)}
 #toast{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 96px);transform:translate(-50%,-8px);opacity:0;transition:opacity .25s,transform .25s;border-radius:14px;padding:10px 14px;font-size:14.5px;max-width:min(92vw,420px);text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 .modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,20,30,.45);pointer-events:auto;padding:18px}
@@ -145,6 +157,7 @@ body.cam #cam{display:block}
     <button class="dbtn red" id="btnEnd">끝내기</button>
   </div>
   <div id="toast" class="glass"></div>
+  <p class="xr8note">This product includes the XR Engine software developed by Niantic Spatial, Inc.</p>
   <div class="modal" id="summary" hidden>
     <div class="card">
       <h2>오늘의 산책</h2>

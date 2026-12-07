@@ -1,7 +1,7 @@
 /* ---------- 무대(렌더러·씬·조명) ---------- */
 const MOBILE = matchMedia('(pointer:coarse)').matches;
 const App = {
-  O: { pos: new V3(), fwd: new V3(0, 0, -1), vx: 0, vz: 0, speed: 0, walking: false, stillT: 0, walkT: 0, cam: new V3(), hand: new V3(), init: false },
+  O: { pos: new V3(), body: new V3(), comp: new V3(), fwd: new V3(0, 0, -1), face: new V3(0, 0, -1), walkDir: new V3(0, 0, -1), hist: [], speed: 0, walking: false, stillT: 0, walkT: 0, cam: new V3(), hand: new V3(), grip: new V3(), init: false },
   breed: 'maltese', sex: 'm', name: '코코', phase: 'menu', mode: null, reticle: null,
   dist: 0, walkTime: 0, sound: true, heightCm: 165
 };
@@ -52,28 +52,55 @@ const treat = makeTreat(); scene.add(treat);
 const ping = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.075, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
 ping.renderOrder = 3; scene.add(ping); App.pingT = 0;
 const sfx = new Sfx();
+const depthOcc = new DepthOccluder(); scene.add(depthOcc.mesh);
+const mapOcc = new MapOccluders(); scene.add(mapOcc.mesh);
 
-/* ---------- 주인(=휴대폰) 상태 갱신: 모든 모드 공통 ---------- */
+/* ---------- 주인(=휴대폰) 상태 갱신: 모든 모드 공통 ----------
+   휴대폰을 흔들거나 둘러보는 것과 '실제로 걷는 것'을 구분:
+   - 몸 위치 = 카메라 위치를 느리게 따라가는 저역 필터 (손 흔들림 제거)
+   - 걷기 판정 = 최근 1.2초 동안 몸이 실제로 이동한 순 거리
+   - 강아지가 따라갈 방향 = 걷는 방향(속도). 카메라가 어디를 보든 상관없음 */
 function updateOwner(dt, camPos, camQuat, floorY) {
   const O = App.O;
+  O.t = (O.t || 0) + dt;
   O.cam.copy(camPos);
   const f = _o1.set(0, 0, -1).applyQuaternion(camQuat), u = _o2.set(0, 1, 0).applyQuaternion(camQuat);
   let fx = f.x, fz = f.z;
   const fl = Math.hypot(fx, fz);
   if (fl < 0.4) { const k = (0.4 - fl) / 0.4; fx = lerp(fx, u.x, k); fz = lerp(fz, u.z, k); }
   const n = Math.hypot(fx, fz) || 1;
-  O.fwd.x = damp(O.fwd.x, fx / n, 5, dt); O.fwd.z = damp(O.fwd.z, fz / n, 5, dt); O.fwd.y = 0; O.fwd.normalize();
-  if (!O.init) { O.pos.set(camPos.x, floorY, camPos.z); O.vx = O.vz = 0; O.init = true; }
-  const vx = (camPos.x - O.pos.x) / dt, vz = (camPos.z - O.pos.z) / dt;
-  O.vx = damp(O.vx, vx, 3, dt); O.vz = damp(O.vz, vz, 3, dt);
-  O.pos.set(camPos.x, floorY, camPos.z);
-  O.speed = Math.hypot(O.vx, O.vz);
-  if (O.speed > 0.28) { O.walkT += dt; O.stillT = 0; if (O.walkT > 0.25) O.walking = true; }
-  else if (O.speed < 0.16) { O.stillT += dt; if (O.stillT > 0.5) { O.walking = false; O.walkT = 0; } }
-  if (App.phase === 'walk' && O.speed > 0.2) App.dist += O.speed * dt;
-  O.hand.copy(camPos).addScaledVector(O.fwd, 0.07); O.hand.y -= 0.42;
+  O.face.x = damp(O.face.x, fx / n, 6, dt); O.face.z = damp(O.face.z, fz / n, 6, dt); O.face.y = 0; O.face.normalize();
+  if (!O.init) {
+    O.body.set(camPos.x, floorY, camPos.z); O.hist.length = 0; O.walkDir.copy(O.face); O.fwd.copy(O.face);
+    O.speed = 0; O.comp.set(0, 0, 0); O.init = true;
+  }
+  O.body.x = damp(O.body.x, camPos.x, 2.4, dt); O.body.z = damp(O.body.z, camPos.z, 2.4, dt); O.body.y = floorY;
+  O.hist.push(O.t, O.body.x, O.body.z);
+  while (O.hist.length > 3 && O.t - O.hist[0] > 1.2) O.hist.splice(0, 3);
+  const span = Math.max(O.t - O.hist[0], 1e-3), dx = O.body.x - O.hist[1], dz = O.body.z - O.hist[2];
+  const disp = Math.hypot(dx, dz), vNet = span > 0.5 ? disp / span : 0;
+  // 멈춤은 짧은 창(0.45초)으로 빨리 감지
+  let k = O.hist.length - 3; while (k > 0 && O.t - O.hist[k] < 0.45) k -= 3;
+  const sspan = Math.max(O.t - O.hist[k], 1e-3), vShort = Math.hypot(O.body.x - O.hist[k + 1], O.body.z - O.hist[k + 2]) / sspan;
+  O.speed = damp(O.speed, O.walking ? Math.max(vNet, vShort) : vNet, 5, dt);
+  if (vNet > 0.34 && vShort > 0.25) { O.walkT += dt; if (O.walkT > 0.3) { O.walking = true; O.stillT = 0; } }
+  else if (vShort < 0.22) { O.walkT = 0; O.stillT += dt; if (O.stillT > 0.3) O.walking = false; }
+  if (disp > 0.18 && vNet > 0.25) {
+    O.walkDir.x = damp(O.walkDir.x, dx / disp, 4, dt); O.walkDir.z = damp(O.walkDir.z, dz / disp, 4, dt); O.walkDir.y = 0; O.walkDir.normalize();
+  }
+  // 걷는 중엔 걷는 방향, 멈추면 바라보는 방향 (천천히 바뀜)
+  const tgt = O.walking ? O.walkDir : O.face;
+  O.fwd.x = damp(O.fwd.x, tgt.x, O.walking ? 5 : 1.5, dt); O.fwd.z = damp(O.fwd.z, tgt.z, O.walking ? 5 : 1.5, dt); O.fwd.y = 0; O.fwd.normalize();
+  // 저역 필터 지연(속도/2.4) 보정 → 실제 내 위치
+  const cg = O.walking ? Math.min(O.speed, 2.5) / 2.4 : 0;
+  O.comp.x = damp(O.comp.x, O.walkDir.x * cg, 4, dt); O.comp.z = damp(O.comp.z, O.walkDir.z * cg, 4, dt);
+  O.pos.copy(O.body).add(O.comp);
+  if (App.phase === 'walk' && O.walking) App.dist += O.speed * dt;
+  // 리드줄 화면 표시용 손 = 휴대폰 바로 아래(화면 밖) / 강아지를 붙잡는 손 = 몸 기준(흔들림 없음)
+  O.hand.copy(camPos).addScaledVector(O.face, 0.07); O.hand.y -= 0.42;
+  O.grip.copy(O.body).addScaledVector(O.fwd, 0.15); O.grip.y = camPos.y - 0.42;
 }
-function resetOwner() { const O = App.O; O.init = false; O.walking = false; O.stillT = 0; O.walkT = 0; O.speed = 0; }
+function resetOwner() { const O = App.O; O.init = false; O.walking = false; O.stillT = 0; O.walkT = 0; O.speed = 0; O.t = 0; }
 
 /* ---------- 모드: 시작 화면 ---------- */
 class MenuMode {
@@ -291,15 +318,138 @@ class CamMode {
   }
 }
 
+/* ---------- 모드: 아이폰(및 WebXR 없는 폰) — 8th Wall 엔진 SLAM ----------
+   아이폰 사파리는 WebXR이 없지만, 8th Wall 엔진이 브라우저 안에서 카메라 영상으로
+   6DoF 위치 추적(SLAM)을 해 줌 → 폰을 움직여도 강아지가 실제 그 자리에 고정
+   This product includes the XR Engine software developed by Niantic Spatial, Inc. */
+let xr8Promise = null;
+function loadXR8() {
+  if (window.XR8) return Promise.resolve(window.XR8);
+  if (xr8Promise) return xr8Promise;
+  xr8Promise = new Promise((resolve, reject) => {
+    const done = () => window.XR8 ? resolve(window.XR8) : reject(new Error('XR8 없음'));
+    window.addEventListener('xrloaded', done, { once: true });
+    const sc = document.createElement('script');
+    sc.src = 'external/xr/xr.js'; sc.async = true; sc.crossOrigin = 'anonymous';
+    sc.setAttribute('data-preload-chunks', 'slam');
+    sc.onerror = () => { xr8Promise = null; reject(new Error('8th Wall 엔진을 불러오지 못했어요')); };
+    document.head.appendChild(sc);
+  }).then(async XR8 => { try { if (XR8.loadChunk) await XR8.loadChunk('slam'); } catch (e) {} return XR8; });
+  return xr8Promise;
+}
+function fitXR8Canvas(cv, vw, vh) {
+  const ww = innerWidth * devicePixelRatio, wh = innerHeight * devicePixelRatio;
+  const ph = Math.max(ww, wh), pw = Math.min(ww, wh), pa = ph / pw;
+  const pvh = Math.max(vw, vh) || ph, pvw = Math.min(vw, vh) || pw;
+  let ch = pvh, cw = Math.round(pvh / pa);
+  if (cw > pvw) { cw = pvw; ch = Math.round(pvw * pa); }
+  if (cw > pw || ch > ph) { cw = pw; ch = ph; }
+  if (ww > wh) [cw, ch] = [ch, cw];
+  cv.width = Math.max(1, Math.round(cw)); cv.height = Math.max(1, Math.round(ch));
+}
+const XR8_SAMPLES = [[0.5, 0.55], [0.3, 0.7], [0.7, 0.7], [0.5, 0.85], [0.2, 0.45], [0.8, 0.45], [0.5, 0.35], [0.35, 0.9], [0.65, 0.9], [0.15, 0.65], [0.85, 0.65], [0.5, 0.7]];
+class XR8Mode {
+  start() { // 탭 핸들러 안에서 바로 호출: iOS 동작 센서 권한 → 엔진 로드
+    const P = [];
+    try { if (window.DeviceOrientationEvent?.requestPermission) P.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
+    try { if (window.DeviceMotionEvent?.requestPermission) P.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
+    return Promise.allSettled(P).then(() => loadXR8()).then(XR8 => {
+      let ok = false;
+      try { ok = XR8.XrDevice.isDeviceBrowserCompatible({ allowedDevices: XR8.XrConfig.device().MOBILE_AND_HEADSETS }); } catch (e) {}
+      if (!ok) throw new Error('이 브라우저에서는 8th Wall 추적을 쓸 수 없어요');
+      this.XR8 = XR8;
+    });
+  }
+  enter() {
+    const XR8 = this.XR8, cv = $('#xrcanvas'), self = this;
+    document.body.className = 'xr8';
+    scene.background = null; scene.fog = null;
+    terrain.reset(false, null); scanDots.clear(); scanDots.mat.opacity = 0.75;
+    gshadow.catcher.visible = true;
+    this.latest = null; this.ok = false; this.si = 0; this.video = { w: 0, h: 0 }; this.camQ = new Q4(); this._p = new V3(); this._q = new Q4(); this._n = new V3();
+    renderer.setAnimationLoop(null); // 엔진이 카메라 영상을 그린 직후 우리 장면을 그림(어긋남 없음)
+    this._resize = () => fitXR8Canvas(cv, this.video.w, this.video.h);
+    const bridge = {
+      name: 'walkdog-bridge',
+      onAttach: ({ videoWidth, videoHeight }) => { self.video = { w: videoWidth, h: videoHeight }; self._resize(); addEventListener('resize', self._resize); },
+      onVideoSizeChange: ({ videoWidth, videoHeight }) => { self.video = { w: videoWidth, h: videoHeight }; self._resize(); },
+      onDeviceOrientationChange: () => self._resize(),
+      onStart: ({ canvasWidth, canvasHeight }) => XR8.XrController.updateCameraProjectionMatrix({
+        cam: { pixelRectWidth: canvasWidth, pixelRectHeight: canvasHeight, nearClipPlane: 0.03, farClipPlane: 100 },
+        origin: { x: 0, y: 1.35, z: 0 }, facing: { w: 1, x: 0, y: 0, z: 0 }
+      }),
+      onUpdate: ({ processCpuResult }) => { const r = processCpuResult?.reality; if (r && r.intrinsics) self.latest = r; },
+      onRender: () => { if (App.mode === self) loop(performance.now(), null); },
+      onException: e => toast('공간 추적 오류: ' + (e?.message || e)),
+      listeners: [{ event: 'reality.trackingstatus', process: ({ detail }) => { self.status = detail?.status; self.reason = detail?.reason; } }]
+    };
+    XR8.XrController.configure({ scale: 'absolute', disableWorldTracking: false, enableLighting: false });
+    XR8.addCameraPipelineModules([XR8.GlTextureRenderer.pipelineModule(), XR8.XrController.pipelineModule(), bridge]);
+    XR8.run({ canvas: cv, allowedDevices: XR8.XrConfig.device().MOBILE_AND_HEADSETS, cameraConfig: { direction: XR8.XrConfig.camera().BACK }, sessionConfiguration: { disableXrTablet: true } });
+    const c = $('#c'); this._pu = e => tapAt(e.clientX, e.clientY); c.addEventListener('pointerup', this._pu);
+    look.start();
+  }
+  resize() { camera.aspect = innerWidth / innerHeight; }
+  _hit(x, y, types) { try { return this.XR8.XrController.hitTest(x, y, types) || []; } catch (e) { return []; } }
+  update(dt) {
+    const r = this.latest; if (!r) return;
+    camera.position.set(r.position.x, r.position.y, r.position.z);
+    camera.quaternion.set(r.rotation.x, r.rotation.y, r.rotation.z, r.rotation.w);
+    camera.updateMatrixWorld(true);
+    camera.projectionMatrix.fromArray(r.intrinsics); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    this.ok = r.trackingStatus !== 'LIMITED' && r.trackingReason !== 'INITIALIZING';
+    const camY = camera.position.y;
+    if (this.ok) {
+      // 화면 곳곳을 돌아가며 hitTest → 바닥(인식된 면·바닥 높이의 특징점)과 장애물(바닥보다 높은 특징점) 지도
+      for (let k = 0; k < 4; k++) {
+        const [sx, sy] = XR8_SAMPLES[this.si++ % XR8_SAMPLES.length];
+        const h = this._hit(sx, sy, ['DETECTED_SURFACE', 'FEATURE_POINT'])[0]; if (!h) continue;
+        this._p.set(h.position.x, h.position.y, h.position.z);
+        let ny = 1;
+        if (h.type === 'DETECTED_SURFACE') ny = this._n.set(0, 1, 0).applyQuaternion(this._q.set(h.rotation.x, h.rotation.y, h.rotation.z, h.rotation.w)).y;
+        else if (terrain.floorY !== null && h.position.y > terrain.floorY + 0.1) ny = 0;
+        terrain.addHit(this._p, ny, camY);
+      }
+      if (App.phase === 'scan' || App.phase === 'place') {
+        const hits = this._hit(0.5, 0.55, ['DETECTED_SURFACE', 'FEATURE_POINT', 'ESTIMATED_SURFACE']);
+        const h = hits.find(x => x.type === 'DETECTED_SURFACE') || hits.find(x => x.type === 'FEATURE_POINT') || hits[0];
+        if (h && h.position.y < camY - 0.6) {
+          if (h.type === 'ESTIMATED_SURFACE') terrain.addHit(this._p.set(h.position.x, h.position.y, h.position.z), 1, camY);
+          const p = new V3(h.position.x, h.position.y, h.position.z);
+          App.reticle = App.reticle ? App.reticle.lerp(p, 0.35) : p;
+        } else App.reticle = null;
+      }
+    }
+    updateOwner(dt, camera.position, camera.quaternion, terrain.floorY ?? camY - 1.3);
+  }
+  get trackingText() { return !this.latest || this.reason === 'INITIALIZING' ? '공간 추적 준비 중… 폰을 천천히 좌우로 움직여 주세요' : this.status === 'LIMITED' ? '추적이 불안정해요. 밝고 무늬 있는 바닥을 비춰 주세요' : ''; }
+  exit() {
+    try { this.XR8.stop(); } catch (e) {}
+    try { this.XR8.clearCameraPipelineModules(); } catch (e) {}
+    removeEventListener('resize', this._resize);
+    $('#c').removeEventListener('pointerup', this._pu);
+    renderer.setAnimationLoop(loop);
+    mapOcc.mesh.count = 0;
+    look.stop();
+  }
+}
+
 /* ---------- 모드: 안드로이드 WebXR AR (진짜 지형 인식) ---------- */
 class ARMode {
   async start() {
     const session = await navigator.xr.requestSession('immersive-ar', {
       requiredFeatures: ['hit-test'],
-      optionalFeatures: ['dom-overlay', 'light-estimation', 'camera-access'],
-      domOverlay: { root: $('#overlay') }
+      optionalFeatures: ['dom-overlay', 'light-estimation', 'camera-access', 'depth-sensing'],
+      domOverlay: { root: $('#overlay') },
+      depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'unsigned-short', 'float32'] }
     });
     this.session = session;
+    // three.js 0.170은 휴대폰 AR에서 depth-sensing을 켜면 내부에서 오류가 나므로, 깊이는 직접 처리하고 three에는 숨김
+    try {
+      const feats = session.enabledFeatures;
+      this.depth = !!(feats && feats.includes('depth-sensing'));
+      if (this.depth) Object.defineProperty(session, 'enabledFeatures', { value: feats.filter(f => f !== 'depth-sensing'), configurable: true });
+    } catch (e) { this.depth = false; }
     renderer.xr.setReferenceSpaceType('local');
     renderer.xr.setFramebufferScaleFactor(0.8); // 카메라 영상만큼 살짝 부드럽게 + 성능
     await renderer.xr.setSession(session);
@@ -345,6 +495,7 @@ class ARMode {
       if (i === 0 && ny > 0.85 && terrain.floorY !== null && Math.abs(P.y - terrain.floorY) < 0.1) center = this._p.clone();
     }
     App.reticle = center;
+    if (this.depth && App.phase === 'walk') { if (!depthOcc.update(frame, pose.views[0], this.session) && depthOcc.miss > 30) this.depth = false; }
     updateOwner(dt, this.camPos, this.camQ, terrain.floorY ?? this.camPos.y - 1.3);
     if (App.estimating) {
       const dl = xrLight.directionalLight;
@@ -364,6 +515,7 @@ class ARMode {
     if (s) s.end().catch(() => {});
     this.sources = [];
     sunDir.set(0.45, 1, 0.38).normalize();
+    depthOcc.stop(); mapOcc.mesh.count = 0;
     look.stop();
   }
 }
