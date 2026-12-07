@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f93d1">
+<title>산책갈개 · AR 강아지 산책</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css">
+<style>
+/* VOICE: 아침 산책처럼 가볍고 다정하게, 군더더기 없이
+   IDEA: 리드줄 — 하늘 위에 실제 크기 강아지, 빨간 리드줄 색이 유일한 강조색
+   PICTURE: 첫 화면의 절반은 실시간 3D 강아지(직접 움직임)
+   COLOUR+TYPE: 하늘 #2f93d1 필드, 흰 시트, 잉크 #13283a, 리드줄 빨강 #e0412f / 제목 Jua, 본문 Pretendard
+   LAYOUT: 휴대폰은 위 강아지·아래 시트, 넓은 화면은 오른쪽 시트 */
+:root{--sky:#2f93d1;--ink:#13283a;--sub:#566776;--red:#e0412f;--line:#e2e8ed;--glass:rgba(12,28,42,.6)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:linear-gradient(180deg,#2a8ccb 0%,#7fc3ea 58%,#d3ebf7 100%);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;word-break:keep-all;overflow-wrap:anywhere}
+body.cam{background:#000} body.park{background:#bfe0f2}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #9ad3f5;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
+body.cam #cam{display:block}
+#home{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+#home[hidden]{display:none}
+.hero{padding:max(22px,env(safe-area-inset-top)) 22px 0;color:#fff}
+.hero h1{font-family:Jua,Pretendard,sans-serif;font-weight:400;font-size:46px;line-height:1.05;margin:0}
+.hero p{margin:8px 0 0;font-size:15.5px;max-width:28ch;text-wrap:balance}
+.sheet{pointer-events:auto;background:#fff;border-radius:26px 26px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(10,40,70,.16);max-height:58vh;overflow:auto}
+.breeds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.breed{border:1.5px solid var(--line);border-radius:16px;padding:10px 10px 9px;background:#fff;text-align:left;min-height:74px}
+.breed b{display:block;font-size:16px;line-height:1.25}
+.breed small{display:block;color:var(--sub);font-size:12.5px;line-height:1.35;margin-top:3px}
+.breed[aria-pressed=true]{border-color:var(--red);background:#fff4f1;box-shadow:inset 0 0 0 1px var(--red)}
+.blurb{margin:10px 2px 14px;color:var(--sub);font-size:14px;min-height:21px}
+.row{display:flex;gap:8px;margin-bottom:14px}
+.field{flex:1;display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:14px;padding:0 12px;height:48px}
+.field span{color:var(--sub);font-size:14px;white-space:nowrap}
+.field input{border:0;outline:0;font:inherit;font-size:16px;width:100%;color:var(--ink);background:transparent;-webkit-user-select:text;user-select:text}
+.seg{display:flex;border:1.5px solid var(--line);border-radius:14px;overflow:hidden;height:48px;flex:none}
+.seg button{border:0;background:#fff;padding:0 14px;font-size:15px;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.primary{width:100%;height:54px;border:0;border-radius:16px;background:var(--red);color:#fff;font-size:17px;font-weight:700}
+.primary:disabled{opacity:.5}
+.ghost{width:100%;height:48px;margin-top:8px;border:1.5px solid var(--line);border-radius:16px;background:#fff;font-size:15px}
+.note{font-size:13.5px;color:var(--sub);margin:12px 2px 0}
+.note b{color:var(--ink)}
+.src{font-size:12.5px;color:#8a97a2;margin:6px 2px 0}
+@media (min-width:900px){
+  .hero{padding:40px 48px}.hero h1{font-size:60px}.hero p{font-size:17px}
+  .sheet{position:fixed;right:24px;top:24px;width:420px;border-radius:26px;max-height:calc(100vh - 48px);padding:24px}
+}
+@media (max-height:640px){.hero h1{font-size:36px}.hero p{display:none}.sheet{max-height:64vh}}
+</style>
+<section id="home">
+  <header class="hero">
+    <h1>산책갈개</h1>
+    <p>카메라 속 진짜 바닥 위에, 실제 크기 강아지가 나타나 함께 걸어요</p>
+  </header>
+  <div class="sheet">
+    <div class="breeds" id="breeds"></div>
+    <p class="blurb" id="blurb"></p>
+    <div class="row">
+      <label class="field"><span>이름</span><input id="dogName" value="코코" maxlength="8" autocomplete="off"></label>
+      <div class="seg" id="sex"><button data-v="m" aria-pressed="true">남아</button><button data-v="f" aria-pressed="false">여아</button></div>
+    </div>
+    <button class="primary" id="btnStart">AR 산책 시작</button>
+    <button class="ghost" id="btnPreview">카메라 없이 미리보기</button>
+    <p class="note" id="support">기기를 확인하는 중…</p>
+    <p class="src">말티즈·푸들·포메라니안은 국내 반려견 동물등록 데이터에서 믹스견을 빼고 가장 많은 품종 1~3위예요.</p>
+  </div>
+</section>
+
+<style>
+#overlay{position:fixed;inset:0;z-index:10;pointer-events:none;color:#fff}
+#overlay[hidden]{display:none}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.top{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.pill{border-radius:999px;padding:9px 15px;font-size:15px;line-height:1.3}
+#status{flex:0 1 auto}#status b{margin-right:6px}
+#stLight:empty{display:none}
+.right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.light{font-size:12.5px;padding:5px 10px}
+.stats{display:flex;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.guide{position:absolute;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.guide[hidden]{display:none}
+.guide p{margin:0;border-radius:16px;padding:11px 16px;font-size:15.5px;max-width:32ch;text-wrap:balance}
+.bar{width:200px;height:6px;border-radius:3px;background:rgba(255,255,255,.28);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.dock{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:8px;padding:0 10px;flex-wrap:wrap}
+.dbtn{pointer-events:auto;min-width:60px;height:52px;border:0;border-radius:16px;color:#fff;font-size:15px;font-weight:600;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.dbtn.red{background:var(--red)}
+.dbtn svg{width:20px;height:20px}
+.slider{pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:16px;padding:8px 14px;font-size:14px}
+.slider input{width:140px;accent-color:#fff}
+#pad{position:absolute;left:12px;bottom:calc(82px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:6px}
+#pad[hidden]{display:none}
+#pad button{pointer-events:auto;border:0;border-radius:14px;color:#fff;font-size:18px}
+#pad .f{grid-column:2;grid-row:1}#pad .l{grid-column:1;grid-row:2}#pad .b{grid-column:2;grid-row:2}#pad .r{grid-column:3;grid-row:2}
+.hint{position:absolute;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 52px);font-size:13px;border-radius:12px;padding:6px 10px}
+.hint[hidden]{display:none}
+#toast{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 96px);transform:translate(-50%,-8px);opacity:0;transition:opacity .25s,transform .25s;border-radius:14px;padding:10px 14px;font-size:14.5px;max-width:min(92vw,420px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,20,30,.45);pointer-events:auto;padding:18px}
+.modal[hidden]{display:none}
+.card{background:#fff;color:var(--ink);border-radius:24px;padding:22px;width:min(100%,380px)}
+.card h2{font-family:Jua,Pretendard,sans-serif;font-weight:400;font-size:32px;line-height:1.05;margin:0 0 6px}
+.card p{margin:0 0 14px;color:var(--sub)}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.sum div{background:#f3f6f8;border-radius:14px;padding:10px}
+.sum dt{font-size:12.5px;color:var(--sub)}.sum dd{margin:0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+<div id="overlay" hidden>
+  <div class="top">
+    <div class="pill glass" id="status"><b id="stName">코코</b><span id="stText">준비 중</span></div>
+    <div class="right"><div class="pill glass stats"><span id="stTime">00:00</span><span id="stDist">0m</span></div><span class="pill glass light" id="stLight" title="카메라 영상에서 추정한 조명 색온도"></span></div>
+  </div>
+  <p class="hint glass" id="hint" hidden>드래그로 둘러보기 · W A S D 걷기 · Shift 뛰기 · 바닥 클릭 = 거기 가봐</p>
+  <div class="guide" id="guide" hidden>
+    <p class="glass" id="guideText"></p>
+    <div class="bar" id="guideBarWrap"><i id="guideBar"></i></div>
+    <label class="slider glass" id="heightCtl" hidden>내 키 <input type="range" id="height" min="145" max="195" value="165"><span id="heightVal">165cm</span></label>
+    <button class="dbtn red" id="btnPlace" hidden>여기에 놓기</button>
+  </div>
+  <div id="pad" hidden>
+    <button class="glass f" data-k="f" aria-label="앞으로">▲</button><button class="glass l" data-k="l" aria-label="왼쪽으로 돌기">↺</button>
+    <button class="glass b" data-k="b" aria-label="뒤로">▼</button><button class="glass r" data-k="r" aria-label="오른쪽으로 돌기">↻</button>
+  </div>
+  <div class="dock" id="dock">
+    <button class="dbtn glass" data-cmd="come">이리와</button>
+    <button class="dbtn glass" data-cmd="sit">앉아</button>
+    <button class="dbtn glass" data-cmd="treat">간식</button>
+    <button class="dbtn glass" id="btnSound" aria-label="소리 켜기/끄기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="snd" d="M17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button class="dbtn red" id="btnEnd">끝내기</button>
+  </div>
+  <div id="toast" class="glass"></div>
+  <div class="modal" id="summary" hidden>
+    <div class="card">
+      <h2>오늘의 산책</h2>
+      <p id="sumLine"></p>
+      <dl class="sum">
+        <div><dt>시간</dt><dd id="sTime">0:00</dd></div>
+        <div><dt>거리</dt><dd id="sDist">0m</dd></div>
+        <div><dt>냄새 맡기</dt><dd id="sSniff">0</dd></div>
+        <div><dt>영역표시</dt><dd id="sMark">0</dd></div>
+        <div><dt>간식</dt><dd id="sTreat">0</dd></div>
+        <div><dt>쓰다듬기</dt><dd id="sPet">0</dd></div>
+      </dl>
+      <button class="primary" id="btnResume">계속 산책하기</button>
+      <button class="ghost" id="btnHome">처음으로</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">

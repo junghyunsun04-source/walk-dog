@@ -1,0 +1,2355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f93d1">
+<title>산책갈개 · AR 강아지 산책</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css">
+<style>
+/* VOICE: 아침 산책처럼 가볍고 다정하게, 군더더기 없이
+   IDEA: 리드줄 — 하늘 위에 실제 크기 강아지, 빨간 리드줄 색이 유일한 강조색
+   PICTURE: 첫 화면의 절반은 실시간 3D 강아지(직접 움직임)
+   COLOUR+TYPE: 하늘 #2f93d1 필드, 흰 시트, 잉크 #13283a, 리드줄 빨강 #e0412f / 제목 Jua, 본문 Pretendard
+   LAYOUT: 휴대폰은 위 강아지·아래 시트, 넓은 화면은 오른쪽 시트 */
+:root{--sky:#2f93d1;--ink:#13283a;--sub:#566776;--red:#e0412f;--line:#e2e8ed;--glass:rgba(12,28,42,.6)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:linear-gradient(180deg,#2a8ccb 0%,#7fc3ea 58%,#d3ebf7 100%);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;word-break:keep-all;overflow-wrap:anywhere}
+body.cam{background:#000} body.park{background:#bfe0f2}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #9ad3f5;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
+body.cam #cam{display:block}
+#home{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+#home[hidden]{display:none}
+.hero{padding:max(22px,env(safe-area-inset-top)) 22px 0;color:#fff}
+.hero h1{font-family:Jua,Pretendard,sans-serif;font-weight:400;font-size:46px;line-height:1.05;margin:0}
+.hero p{margin:8px 0 0;font-size:15.5px;max-width:28ch;text-wrap:balance}
+.sheet{pointer-events:auto;background:#fff;border-radius:26px 26px 0 0;padding:18px 18px max(18px,env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(10,40,70,.16);max-height:58vh;overflow:auto}
+.breeds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.breed{border:1.5px solid var(--line);border-radius:16px;padding:10px 10px 9px;background:#fff;text-align:left;min-height:74px}
+.breed b{display:block;font-size:16px;line-height:1.25}
+.breed small{display:block;color:var(--sub);font-size:12.5px;line-height:1.35;margin-top:3px}
+.breed[aria-pressed=true]{border-color:var(--red);background:#fff4f1;box-shadow:inset 0 0 0 1px var(--red)}
+.blurb{margin:10px 2px 14px;color:var(--sub);font-size:14px;min-height:21px}
+.row{display:flex;gap:8px;margin-bottom:14px}
+.field{flex:1;display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);border-radius:14px;padding:0 12px;height:48px}
+.field span{color:var(--sub);font-size:14px;white-space:nowrap}
+.field input{border:0;outline:0;font:inherit;font-size:16px;width:100%;color:var(--ink);background:transparent;-webkit-user-select:text;user-select:text}
+.seg{display:flex;border:1.5px solid var(--line);border-radius:14px;overflow:hidden;height:48px;flex:none}
+.seg button{border:0;background:#fff;padding:0 14px;font-size:15px;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.primary{width:100%;height:54px;border:0;border-radius:16px;background:var(--red);color:#fff;font-size:17px;font-weight:700}
+.primary:disabled{opacity:.5}
+.ghost{width:100%;height:48px;margin-top:8px;border:1.5px solid var(--line);border-radius:16px;background:#fff;font-size:15px}
+.note{font-size:13.5px;color:var(--sub);margin:12px 2px 0}
+.note b{color:var(--ink)}
+.src{font-size:12.5px;color:#8a97a2;margin:6px 2px 0}
+@media (min-width:900px){
+  .hero{padding:40px 48px}.hero h1{font-size:60px}.hero p{font-size:17px}
+  .sheet{position:fixed;right:24px;top:24px;width:420px;border-radius:26px;max-height:calc(100vh - 48px);padding:24px}
+}
+@media (max-height:640px){.hero h1{font-size:36px}.hero p{display:none}.sheet{max-height:64vh}}
+</style>
+<section id="home">
+  <header class="hero">
+    <h1>산책갈개</h1>
+    <p>카메라 속 진짜 바닥 위에, 실제 크기 강아지가 나타나 함께 걸어요</p>
+  </header>
+  <div class="sheet">
+    <div class="breeds" id="breeds"></div>
+    <p class="blurb" id="blurb"></p>
+    <div class="row">
+      <label class="field"><span>이름</span><input id="dogName" value="코코" maxlength="8" autocomplete="off"></label>
+      <div class="seg" id="sex"><button data-v="m" aria-pressed="true">남아</button><button data-v="f" aria-pressed="false">여아</button></div>
+    </div>
+    <button class="primary" id="btnStart">AR 산책 시작</button>
+    <button class="ghost" id="btnPreview">카메라 없이 미리보기</button>
+    <p class="note" id="support">기기를 확인하는 중…</p>
+    <p class="src">말티즈·푸들·포메라니안은 국내 반려견 동물등록 데이터에서 믹스견을 빼고 가장 많은 품종 1~3위예요.</p>
+  </div>
+</section>
+
+<style>
+#overlay{position:fixed;inset:0;z-index:10;pointer-events:none;color:#fff}
+#overlay[hidden]{display:none}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.top{position:absolute;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.pill{border-radius:999px;padding:9px 15px;font-size:15px;line-height:1.3}
+#status{flex:0 1 auto}#status b{margin-right:6px}
+#stLight:empty{display:none}
+.right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.light{font-size:12.5px;padding:5px 10px}
+.stats{display:flex;gap:10px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.guide{position:absolute;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.guide[hidden]{display:none}
+.guide p{margin:0;border-radius:16px;padding:11px 16px;font-size:15.5px;max-width:32ch;text-wrap:balance}
+.bar{width:200px;height:6px;border-radius:3px;background:rgba(255,255,255,.28);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.dock{position:absolute;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:8px;padding:0 10px;flex-wrap:wrap}
+.dbtn{pointer-events:auto;min-width:60px;height:52px;border:0;border-radius:16px;color:#fff;font-size:15px;font-weight:600;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.dbtn.red{background:var(--red)}
+.dbtn svg{width:20px;height:20px}
+.slider{pointer-events:auto;display:flex;align-items:center;gap:10px;border-radius:16px;padding:8px 14px;font-size:14px}
+.slider input{width:140px;accent-color:#fff}
+#pad{position:absolute;left:12px;bottom:calc(82px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:6px}
+#pad[hidden]{display:none}
+#pad button{pointer-events:auto;border:0;border-radius:14px;color:#fff;font-size:18px}
+#pad .f{grid-column:2;grid-row:1}#pad .l{grid-column:1;grid-row:2}#pad .b{grid-column:2;grid-row:2}#pad .r{grid-column:3;grid-row:2}
+.hint{position:absolute;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 52px);font-size:13px;border-radius:12px;padding:6px 10px}
+.hint[hidden]{display:none}
+#toast{position:absolute;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 96px);transform:translate(-50%,-8px);opacity:0;transition:opacity .25s,transform .25s;border-radius:14px;padding:10px 14px;font-size:14.5px;max-width:min(92vw,420px);text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,20,30,.45);pointer-events:auto;padding:18px}
+.modal[hidden]{display:none}
+.card{background:#fff;color:var(--ink);border-radius:24px;padding:22px;width:min(100%,380px)}
+.card h2{font-family:Jua,Pretendard,sans-serif;font-weight:400;font-size:32px;line-height:1.05;margin:0 0 6px}
+.card p{margin:0 0 14px;color:var(--sub)}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
+.sum div{background:#f3f6f8;border-radius:14px;padding:10px}
+.sum dt{font-size:12.5px;color:var(--sub)}.sum dd{margin:0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+</style>
+<div id="overlay" hidden>
+  <div class="top">
+    <div class="pill glass" id="status"><b id="stName">코코</b><span id="stText">준비 중</span></div>
+    <div class="right"><div class="pill glass stats"><span id="stTime">00:00</span><span id="stDist">0m</span></div><span class="pill glass light" id="stLight" title="카메라 영상에서 추정한 조명 색온도"></span></div>
+  </div>
+  <p class="hint glass" id="hint" hidden>드래그로 둘러보기 · W A S D 걷기 · Shift 뛰기 · 바닥 클릭 = 거기 가봐</p>
+  <div class="guide" id="guide" hidden>
+    <p class="glass" id="guideText"></p>
+    <div class="bar" id="guideBarWrap"><i id="guideBar"></i></div>
+    <label class="slider glass" id="heightCtl" hidden>내 키 <input type="range" id="height" min="145" max="195" value="165"><span id="heightVal">165cm</span></label>
+    <button class="dbtn red" id="btnPlace" hidden>여기에 놓기</button>
+  </div>
+  <div id="pad" hidden>
+    <button class="glass f" data-k="f" aria-label="앞으로">▲</button><button class="glass l" data-k="l" aria-label="왼쪽으로 돌기">↺</button>
+    <button class="glass b" data-k="b" aria-label="뒤로">▼</button><button class="glass r" data-k="r" aria-label="오른쪽으로 돌기">↻</button>
+  </div>
+  <div class="dock" id="dock">
+    <button class="dbtn glass" data-cmd="come">이리와</button>
+    <button class="dbtn glass" data-cmd="sit">앉아</button>
+    <button class="dbtn glass" data-cmd="treat">간식</button>
+    <button class="dbtn glass" id="btnSound" aria-label="소리 켜기/끄기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="snd" d="M17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+    <button class="dbtn red" id="btnEnd">끝내기</button>
+  </div>
+  <div id="toast" class="glass"></div>
+  <div class="modal" id="summary" hidden>
+    <div class="card">
+      <h2>오늘의 산책</h2>
+      <p id="sumLine"></p>
+      <dl class="sum">
+        <div><dt>시간</dt><dd id="sTime">0:00</dd></div>
+        <div><dt>거리</dt><dd id="sDist">0m</dd></div>
+        <div><dt>냄새 맡기</dt><dd id="sSniff">0</dd></div>
+        <div><dt>영역표시</dt><dd id="sMark">0</dd></div>
+        <div><dt>간식</dt><dd id="sTreat">0</dd></div>
+        <div><dt>쓰다듬기</dt><dd id="sPet">0</dd></div>
+      </dl>
+      <button class="primary" id="btnResume">계속 산책하기</button>
+      <button class="ghost" id="btnHome">처음으로</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+
+
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { XREstimatedLight } from 'three/addons/webxr/XREstimatedLight.js';
+
+/* ---------- 작은 도우미 ---------- */
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+const rand = (a, b) => a + Math.random() * (b - a);
+const chance = p => Math.random() < p;
+const pick = arr => arr[(Math.random() * arr.length) | 0];
+const smooth = t => t * t * (3 - 2 * t);
+const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+const dampA = (a, b, k, dt) => a + wrapA(b - a) * (1 - Math.exp(-k * dt));
+const $ = s => document.querySelector(s);
+const UP = new V3(0, 1, 0), DOWN = new V3(0, -1, 0);
+const now = () => performance.now() / 1000;
+const flatDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/* ---------- 견종 데이터 (단위: m) ----------
+   H = 어깨높이(기갑). 몸통·머리·다리 비율은 실제 견종 표준 체형을 기준으로 잡음 */
+const BREEDS = {
+  maltese: {
+    name: '말티즈', size: '어깨높이 20–25cm', weight: '3~4kg', H: 0.23,
+    blurb: '하얀 솜털에 까만 눈코. 사람 곁을 졸졸 따라다니는 편이에요',
+    torso: [0.05, 0.058, 0.112], legR: 0.017, pawR: 0.013,
+    headR: 0.05, muzzle: [0.021, 0.018, 0.03], neckLen: 0.05, neckR: 0.033,
+    ear: { type: 'drop', len: 0.078, w: 0.036, t: 0.01, fur: 1.7 },
+    tail: { type: 'curl', len: 0.12, r: 0.012, fur: 1.8 },
+    fur: { len: 0.021, dens: 380, droop: 0.45, curl: 0, root: '#cfc6b8', tip: '#fbfaf6', head: 1.25, ruff: 1.15, leg: 0.85, muzzle: 0.75 },
+    eye: 0.0078, nose: '#141010', noseR: 0.0085,
+    temper: { energy: 0.6, curiosity: 0.65, clingy: 0.85, pull: 0.3, stubborn: 0.3, alert: 0.45, bark: 1.15 }
+  },
+  poodle: {
+    name: '푸들', size: '어깨높이 24–28cm', weight: '2~3kg', H: 0.27,
+    blurb: '곱슬곱슬 테디베어 컷 토이푸들. 영리하고 산책을 정말 좋아해요',
+    torso: [0.046, 0.055, 0.1], legR: 0.016, pawR: 0.012,
+    headR: 0.046, muzzle: [0.019, 0.017, 0.042], neckLen: 0.065, neckR: 0.03,
+    ear: { type: 'drop', len: 0.085, w: 0.042, t: 0.014, fur: 1.35 },
+    tail: { type: 'pom', len: 0.07, r: 0.011, fur: 1.4 },
+    fur: { len: 0.026, dens: 340, droop: 0.08, curl: 1, root: '#7a4420', tip: '#c98b50', head: 1.35, ruff: 1.0, leg: 0.95, muzzle: 0.9 },
+    eye: 0.0072, nose: '#2a1a12', noseR: 0.008,
+    temper: { energy: 0.85, curiosity: 0.8, clingy: 0.6, pull: 0.5, stubborn: 0.2, alert: 0.5, bark: 1.0 }
+  },
+  pomeranian: {
+    name: '포메라니안', size: '어깨높이 18–22cm', weight: '1.5~3kg', H: 0.21,
+    blurb: '풍성한 갈기와 여우 얼굴. 작은 소리에도 귀를 쫑긋 세워요',
+    torso: [0.05, 0.054, 0.088], legR: 0.015, pawR: 0.012,
+    headR: 0.046, muzzle: [0.015, 0.013, 0.02], neckLen: 0.038, neckR: 0.034,
+    ear: { type: 'erect', len: 0.046, w: 0.032, t: 0.006, fur: 0.35 },
+    tail: { type: 'plume', len: 0.1, r: 0.012, fur: 2.3 },
+    fur: { len: 0.04, dens: 360, droop: 0.12, curl: 0, root: '#f2d3a6', tip: '#db7f30', head: 0.7, ruff: 1.6, leg: 0.6, muzzle: 0.45 },
+    eye: 0.0075, nose: '#111111', noseR: 0.0075,
+    temper: { energy: 0.9, curiosity: 0.75, clingy: 0.5, pull: 0.7, stubborn: 0.55, alert: 0.85, bark: 1.45 }
+  }
+};
+const BREED_KEYS = ['maltese', 'poodle', 'pomeranian'];
+
+
+/* ---------- 카메라 질감 맞춤(그레이딩): 모든 가상 물체의 최종 색에 적용 ----------
+   폰 카메라 영상처럼 어두운 곳 노이즈, 살짝 들뜬 검정, 채도를 맞춤 */
+const GRADE = { u: {
+  uGrain: { value: 0 }, uSeed: { value: 0 }, uSat: { value: 1 }, uLift: { value: 0 }, uLiftCol: { value: new THREE.Color(0, 0, 0) }
+} };
+function injectGrade(sh) {
+  Object.assign(sh.uniforms, GRADE.u);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+uniform float uGrain; uniform float uSeed; uniform float uSat; uniform float uLift; uniform vec3 uLiftCol;`)
+    .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+{
+  vec3 gc = gl_FragColor.rgb;
+  float lumG = dot(gc, vec3(0.2126, 0.7152, 0.0722));
+  gc = mix(vec3(lumG), gc, uSat);
+  gc = gc * (1.0 - uLift) + uLiftCol * uLift;
+  float gn = fract(sin(dot(gl_FragCoord.xy + vec2(uSeed, uSeed * 1.7), vec2(12.9898, 78.233))) * 43758.5453);
+  gc += (gn - 0.5) * uGrain * (0.6 + 0.8 * (1.0 - lumG));
+  gl_FragColor.rgb = gc;
+}`);
+}
+function gradeMat(m) { m.onBeforeCompile = sh => injectGrade(sh); m.customProgramCacheKey = () => 'grade-' + m.type; return m; }
+
+/* ---------- 털: 셸 텍스처링 ----------
+   같은 메시를 털 길이만큼 여러 겹(instance) 부풀려 그리고,
+   겹마다 3D 노이즈로 '가닥'이 아닌 부분을 버려서 털처럼 보이게 함.
+   MeshStandardMaterial에 주입하므로 조명·환경광·AR 조명추정을 그대로 받음 */
+function makeFurMaterial(o) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  const u = {
+    uLen: { value: o.len }, uDens: { value: o.dens }, uDroop: { value: o.droop }, uCurl: { value: o.curl },
+    uRoot: { value: new THREE.Color(o.root) }, uTip: { value: new THREE.Color(o.tip) },
+    uShells: { value: o.shells }
+  };
+  m.userData.u = u;
+  m.customProgramCacheKey = () => 'fur-v1';
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uLen; uniform float uDroop; uniform float uShells;
+varying float vShell; varying vec3 vFurP;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vShell = float(gl_InstanceID) / max(uShells - 1.0, 1.0);
+vFurP = position;
+vec3 gObj = transpose(mat3(modelMatrix)) * vec3(0.0, -1.0, 0.0);
+transformed += normalize(objectNormal) * uLen * vShell + gObj * (uLen * uDroop * vShell * vShell);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uDens; uniform float uCurl; uniform vec3 uRoot; uniform vec3 uTip;
+varying float vShell; varying vec3 vFurP;
+float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 q = vFurP * uDens;
+  float h0 = h13(floor(q));
+  float ang = vShell * 7.0 + h0 * 6.2831;
+  q += uCurl * vec3(cos(ang), sin(ang * 1.3), sin(ang)) * 0.38 * vShell;
+  vec3 cell = floor(q);
+  vec3 f = fract(q) - 0.5;
+  float h = h13(cell);
+  float clump = h13(floor(vFurP * uDens * 0.17) + 7.0);
+  float len = mix(0.45, 1.0, h) * mix(0.78, 1.0, clump);
+  if (vShell > 0.001) {
+    if (vShell > len) discard;
+    float thick = 0.72 * (1.0 - vShell / len) + 0.07;
+    if (length(f) > thick) discard;
+  }
+  vec3 fc = mix(uRoot, uTip, smoothstep(0.0, 0.85, vShell));
+  fc *= mix(0.55, 1.0, smoothstep(0.0, 0.75, vShell)) * mix(0.9, 1.07, h);
+  diffuseColor.rgb *= fc;
+}`);
+    injectGrade(sh);
+  };
+  return m;
+}
+
+const ell = (rx, ry, rz, ws = 26, hs = 18) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz);
+const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 12).translate(0, -len / 2, 0);
+const PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+
+/* ---------- 강아지 모델 + 애니메이션 ----------
+   좌표: 강아지 정면 = +z, 위 = +y, 강아지 왼쪽 = +x. 단위 m (실제 크기) */
+const GAITS = {
+  // off: 다리별 위상 [앞왼, 앞오, 뒤왼, 뒤오]
+  walk:   { beta: 0.66, off: [0.25, 0.75, 0.0, 0.5], th: 0.36, fmin: 1.3, fmax: 3.2, lift: 0.022, bob: 0.0035, pitchA: 0, rollA: 0.022 },
+  trot:   { beta: 0.5,  off: [0.0, 0.5, 0.5, 0.0],   th: 0.42, fmin: 2.4, fmax: 4.8, lift: 0.032, bob: 0.005, pitchA: 0.01, rollA: 0.008 },
+  gallop: { beta: 0.38, off: [0.55, 0.65, 0.0, 0.1], th: 0.5,  fmin: 3.2, fmax: 5.4, lift: 0.042, bob: 0.012, pitchA: 0.1, rollA: 0 }
+};
+const POSE_KEYS = ['sit', 'lie', 'bow', 'brace', 'markL', 'markR', 'squat', 'scratchL', 'scratchR', 'sniff'];
+
+const _v1 = new V3(), _v2 = new V3(), _v3 = new V3(), _v4 = new V3(), _q1 = new Q4(), _q2 = new Q4(), _q3 = new Q4();
+const _m3 = new THREE.Matrix4();
+const XAXIS = new V3(1, 0, 0);
+
+const MATS = {
+  nose: c => gradeMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.42 })),
+  eye: gradeMat(new THREE.MeshPhysicalMaterial({ color: 0x0b0706, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.04 })),
+  tongue: gradeMat(new THREE.MeshStandardMaterial({ color: 0xd46a77, roughness: 0.32 })),
+  mouth: gradeMat(new THREE.MeshStandardMaterial({ color: 0x3a1515, roughness: 0.6 })),
+  collar: gradeMat(new THREE.MeshStandardMaterial({ color: 0xd8392b, roughness: 0.5 })),
+  tag: gradeMat(new THREE.MeshStandardMaterial({ color: 0xe8c45a, metalness: 0.9, roughness: 0.25 }))
+};
+
+class Dog {
+  constructor(key, sex = 'm', shells = 16) {
+    this.key = key; this.B = BREEDS[key]; this.sex = sex; this.shells = shells;
+    this.root = new THREE.Group(); this.root.name = 'dog';
+    this.proxies = []; this.furMats = []; this.eyes = []; this.ears = []; this.legs = []; this.tailSegs = [];
+    this.pos = new V3(); this.vel = new V3(); this.yaw = 0; this.yawRate = 0;
+    this._build();
+    this._initAnim();
+  }
+
+  _fur(parent, geo, mul = 1, o = {}) {
+    const F = this.B.fur;
+    const mat = makeFurMaterial({
+      root: o.root || F.root, tip: o.tip || F.tip, len: F.len * mul, dens: F.dens * (o.dens || 1),
+      droop: o.droop ?? F.droop, curl: o.curl ?? F.curl, shells: this.shells
+    });
+    this.furMats.push(mat);
+    const g = new THREE.Group();
+    const m = new THREE.InstancedMesh(geo, mat, this.shells);
+    const I = new THREE.Matrix4();
+    for (let i = 0; i < this.shells; i++) m.setMatrixAt(i, I);
+    m.frustumCulled = false;
+    g.add(m);
+    if (o.shadow !== false) {
+      geo.computeBoundingSphere();
+      const p = new THREE.Mesh(geo, PROXY_MAT);
+      p.scale.setScalar(1 + (F.len * mul * 0.55) / Math.max(geo.boundingSphere.radius * 0.7, 0.008));
+      p.layers.set(1); p.castShadow = true;
+      g.add(p); this.proxies.push(p);
+    }
+    parent.add(g);
+    return g;
+  }
+
+  _build() {
+    const B = this.B, F = B.fur, [w, h, l] = B.torso, fl = F.len;
+    this.dims = { w, h, l };
+    this.sc = B.H / 0.23;
+    this.bodyY = B.H - h;
+
+    const body = this.body = new THREE.Group();
+    body.position.y = this.bodyY; this.root.add(body);
+    this.torso = this._fur(body, ell(w, h, l), 1);
+    this.chest = this._fur(body, ell(w * 1.02, h * 1.04, h * 0.95), F.ruff);
+    this.chest.position.set(0, -h * 0.04, l * 0.55);
+    const rump = this._fur(body, ell(w * 0.98, h * 0.95, h * 0.92), 1);
+    rump.position.set(0, -h * 0.02, -l * 0.6);
+
+    /* 목 */
+    const nr = B.neckR, nl = B.neckLen;
+    this.neckRest = 0.95;
+    const neck = this.neck = new THREE.Group(); neck.rotation.order = 'YXZ';
+    neck.position.set(0, h * 0.5, l * 0.78); body.add(neck);
+    const nm = this._fur(neck, ell(nr, nr * 1.05, nl * 0.75 + 0.01), F.ruff * 0.95);
+    nm.position.z = nl * 0.45;
+    const collarR = nr * 1.03 + fl * F.ruff * 0.42;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(collarR, 0.0045 * this.sc, 8, 36), MATS.collar);
+    collar.position.z = nl * 0.22; neck.add(collar);
+    const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.0015, 16), MATS.tag);
+    tag.rotation.x = Math.PI / 2; tag.position.set(0, -collarR - 0.006, nl * 0.22); neck.add(tag);
+    this.collarAnchor = new THREE.Object3D(); this.collarAnchor.position.set(0, collarR, nl * 0.22); neck.add(this.collarAnchor);
+
+    /* 머리 */
+    const head = this.head = new THREE.Group(); head.rotation.order = 'YXZ';
+    head.position.z = nl; neck.add(head);
+    const hr = B.headR;
+    this.cranC = new V3(0, hr * 0.3, hr * 0.25);
+    const cran = this._fur(head, ell(hr, hr * 0.95, hr * 0.98), F.head);
+    cran.position.copy(this.cranC);
+    const [mx, my, mz] = B.muzzle;
+    const mzc = new V3(0, this.cranC.y - hr * 0.4, this.cranC.z + hr * 0.78 + mz * 0.5);
+    const muz = this._fur(head, ell(mx, my, mz), F.muzzle);
+    muz.position.copy(mzc);
+    const nose = this.nose = new THREE.Mesh(ell(B.noseR * 1.15, B.noseR * 0.85, B.noseR * 0.8, 16, 12), MATS.nose(B.nose));
+    nose.position.set(0, mzc.y + my * 0.45, mzc.z + mz * 0.95 + fl * F.muzzle * 0.5); head.add(nose);
+    for (const s of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(B.eye, 16, 12), MATS.eye);
+      const dir = new V3(s * 0.45, 0.04, 0.89).normalize();
+      e.position.copy(this.cranC).addScaledVector(dir, hr + fl * F.head * 0.72);
+      head.add(e); this.eyes.push(e);
+    }
+    const mouth = new THREE.Mesh(ell(mx * 0.72, my * 0.3, mz * 0.8, 14, 10), MATS.mouth);
+    mouth.position.set(0, mzc.y - my * 0.5, mzc.z); head.add(mouth);
+    const jaw = this.jaw = new THREE.Group();
+    jaw.position.set(0, mzc.y - my * 0.55, mzc.z - mz * 0.75); head.add(jaw);
+    const jm = this._fur(jaw, ell(mx * 0.8, my * 0.45, mz * 0.85), F.muzzle * 0.8, { shadow: false });
+    jm.position.set(0, -my * 0.18, mz * 0.78);
+    const tongue = this.tongue = new THREE.Mesh(ell(mx * 0.55, 0.0028, mz * 0.72, 14, 8), MATS.tongue);
+    tongue.position.set(0, 0.001, mz * 0.72); jaw.add(tongue);
+    this.tongueZ = mz * 0.72;
+
+    /* 귀 */
+    const E = B.ear;
+    for (const s of [-1, 1]) {
+      const ep = new THREE.Group(); ep.rotation.order = 'ZXY';
+      if (E.type === 'drop') {
+        ep.position.copy(this.cranC).add(new V3(s * hr * 0.74, hr * 0.42, -hr * 0.05));
+        const em = this._fur(ep, ell(E.t, E.len * 0.5, E.w * 0.5), E.fur, { droop: F.droop + 0.3, shadow: false });
+        em.position.set(s * E.t * 0.7, -E.len * 0.42, 0);
+      } else {
+        ep.position.copy(this.cranC).add(new V3(s * hr * 0.5, hr * 0.8, -hr * 0.15));
+        const cone = new THREE.ConeGeometry(E.w * 0.5, E.len, 14, 4).translate(0, E.len * 0.5, 0).scale(1, 1, 0.55);
+        this._fur(ep, cone, E.fur, { shadow: false });
+      }
+      head.add(ep);
+      this.ears.push({ g: ep, s, drop: E.type === 'drop', x: 0, z: 0, vx: 0, vz: 0 });
+    }
+
+    /* 다리 (2관절 IK) */
+    const defs = [{ front: true, s: 1 }, { front: true, s: -1 }, { front: false, s: 1 }, { front: false, s: -1 }];
+    for (const d of defs) {
+      const at = d.front ? new V3(d.s * w * 0.55, -h * 0.3, l * 0.6) : new V3(d.s * w * 0.6, -h * 0.25, -l * 0.62);
+      const hip = new THREE.Group(); hip.position.copy(at); body.add(hip);
+      const drop = this.bodyY + at.y - B.pawR * 0.75;
+      const total = drop * (d.front ? 1.04 : 1.1);
+      const a = total * (d.front ? 0.52 : 0.5), b = total - a;
+      const upper = new THREE.Group(); hip.add(upper);
+      this._fur(upper, capsule(B.legR * (d.front ? 1.0 : 1.35), a), F.leg * (d.front ? 1 : 1.2));
+      const lower = new THREE.Group(); lower.position.y = -a; upper.add(lower);
+      this._fur(lower, capsule(B.legR * 0.85, b), F.leg * 0.9);
+      const paw = new THREE.Group(); paw.position.y = -b; lower.add(paw);
+      const pm = this._fur(paw, ell(B.pawR * 0.95, B.pawR * 0.7, B.pawR * 1.25, 16, 10), F.leg * 0.8, { shadow: false });
+      pm.position.set(0, -B.pawR * 0.1, B.pawR * 0.35);
+      this.legs.push({ ...d, hip, upper, lower, paw, a, b, at, neutral: new V3(at.x, 0, at.z), flex: 0 });
+    }
+
+    /* 꼬리 */
+    const T = B.tail;
+    const tb = new THREE.Group(); tb.position.set(0, h * 0.62, -l * 0.92); tb.rotation.y = Math.PI; body.add(tb);
+    this.tailWag = new THREE.Group(); tb.add(this.tailWag);
+    const n = T.type === 'pom' ? 2 : 3, segLen = T.len / n;
+    let parent = this.tailWag;
+    for (let i = 0; i < n; i++) {
+      const g = new THREE.Group(); if (i > 0) g.position.z = segLen; parent.add(g);
+      const r = T.r * (1 - i * 0.22);
+      const mul = T.type === 'plume' ? T.fur * (0.75 + i * 0.25) : T.fur;
+      const m = this._fur(g, ell(r, r, segLen * 0.62), mul, { droop: T.type === 'curl' ? 0.95 : F.droop + 0.15, shadow: false });
+      m.position.z = segLen * 0.5;
+      this.tailSegs.push(g); parent = g;
+    }
+    if (T.type === 'pom') { const pom = this._fur(parent, ell(0.019, 0.019, 0.019), 1.35, { shadow: false }); pom.position.z = segLen * 1.05; }
+    this.tailRest = T.type === 'curl' ? [1.15, 0.8, 0.65] : T.type === 'plume' ? [1.4, 0.55, 0.4] : [0.8, 0.15];
+
+    this.root.updateMatrixWorld(true);
+    this.collarAnchor.getWorldPosition(_v1);
+    this.collarLocal = _v1.clone(); // 루트 기준 목줄 고리 위치(서 있을 때)
+    this._poses();
+  }
+
+  _poses() {
+    const { w, h, l } = this.dims, B = this.B, fl = B.fur.len, sc = this.sc, by = this.bodyY;
+    const L = this.legs;
+    const rot = (p, dy, dz, pt) => { // 몸 회전 후 관절의 루트 기준 위치
+      const c = Math.cos(p), s = Math.sin(p);
+      return { y: by + dy + pt.y * c + pt.z * s, z: dz - pt.y * s + pt.z * c };
+    };
+    const P = {};
+    const blank = () => [new V3(), new V3(), new V3(), new V3()];
+    // 앉기
+    { const p = 0.85, dz = -l * 0.12;
+      const dy = fl * 0.35 - by + h * 0.9 * Math.cos(p) + l * 0.6 * Math.sin(p);
+      const feet = blank();
+      for (let i = 0; i < 4; i++) {
+        const j = rot(p, dy, dz, L[i].at);
+        feet[i].set(L[i].s * (L[i].front ? 0 : 0.01 * sc), 0, (L[i].front ? j.z + 0.012 : j.z + 0.045 * sc) - L[i].neutral.z);
+      }
+      P.sit = { dy, dz, pitch: p, roll: 0, feet, neck: -0.25 }; }
+    // 엎드리기
+    { const dy = fl * 0.45 + h * 0.92 - by, feet = blank();
+      for (let i = 0; i < 4; i++) {
+        if (L[i].front) feet[i].set(-L[i].s * 0.004, 0, 0.085 * sc);
+        else feet[i].set(L[i].s * (w + 0.012) - L[i].neutral.x, 0, -l * 0.3 - L[i].neutral.z);
+      }
+      P.lie = { dy, dz: 0, pitch: 0, roll: 0, feet, neck: 0.15 }; }
+    // 기지개(플레이 바우)
+    { const feet = blank(); feet[0].z = feet[1].z = 0.1 * sc;
+      P.bow = { dy: -0.035 * sc, dz: -0.01, pitch: -0.42, roll: 0, feet, neck: 0.1 }; }
+    // 버티기
+    { const feet = blank(); feet[0].z = feet[1].z = 0.045 * sc; feet[2].z = feet[3].z = 0.012;
+      P.brace = { dy: -0.012 * sc, dz: -0.02 * sc, pitch: 0.05, roll: 0, feet, neck: 0.15 }; }
+    // 다리 들기 (수컷 영역표시)
+    for (const [k, s, li, oi] of [['markL', 1, 2, 3], ['markR', -1, 3, 2]]) {
+      const feet = blank();
+      feet[li].set(s * 0.075 * sc, 0.075 * sc, 0.03 * sc); feet[oi].set(-s * 0.01, 0, 0.02);
+      feet[0].x = feet[1].x = -s * 0.006;
+      P[k] = { dy: -0.005, dz: 0.005, pitch: 0.04, roll: s * 0.12, feet, neck: 0 };
+    }
+    // 쪼그려 앉기 (암컷)
+    { const feet = blank(); feet[2].set(0.012, 0, 0.05 * sc); feet[3].set(-0.012, 0, 0.05 * sc); feet[0].z = feet[1].z = 0.02;
+      P.squat = { dy: -0.06 * sc, dz: -0.01, pitch: 0.3, roll: 0, feet, neck: -0.1 }; }
+    // 앉아서 뒷발로 귀 긁기
+    for (const [k, s, li] of [['scratchL', 1, 2], ['scratchR', -1, 3]]) {
+      const base = P.sit, feet = base.feet.map(v => v.clone());
+      const tgt = new V3(s * (w + 0.03 * sc), base.dy + by + 0.07 * sc, l * 0.45);
+      feet[li].set(tgt.x - L[li].neutral.x, tgt.y, tgt.z - L[li].neutral.z);
+      P[k] = { ...base, feet, roll: -s * 0.06, neck: -0.1, scratch: s };
+    }
+    // 냄새 맡기 (몸 앞을 낮춤)
+    { const feet = blank(); feet[0].z = feet[1].z = -0.012 * sc;
+      P.sniff = { dy: -0.03 * sc, dz: 0, pitch: -0.2, roll: 0, feet, neck: 0.95 }; }
+    this.P = P;
+  }
+
+  _initAnim() {
+    const A = this.A = {
+      W: {}, WT: {}, poseRate: 4,
+      phase: 0, speed: 0, gait: 'walk', off: GAITS.walk.off.slice(),
+      look: new V3(), lookW: 0, lookWT: 0, hy: 0, hp: 0, tilt: 0, tiltT: 0, idleLook: new V3(), idleT: 0,
+      sniffSpot: null, wagAmp: 0.3, wagAmpT: 0.3, wagFreq: 4, wagFreqT: 4, wagPh: 0, tailLift: 1, tailLiftT: 1,
+      pant: 0, pantT: 0, jaw: 0, jawT: 0, chew: 0, tongue: 0, tongueT: 0,
+      alert: 0, alertT: 0, earsBack: 0, earsBackT: 0, eyesClosed: 0, eyesClosedT: 0,
+      blinkT: rand(1, 4), blink: 0, breath: 0, shake: 0, kick: 0, t: 0,
+      headPrev: new V3(), headVel: new V3(), headInit: false
+    };
+    for (const k of POSE_KEYS) { A.W[k] = 0; A.WT[k] = 0; }
+  }
+
+  /* ---- 행동 쪽에서 부르는 API ---- */
+  pose(name, w = 1) { for (const k of POSE_KEYS) if (k !== 'sniff') this.A.WT[k] = 0; if (name && name !== 'stand') this.A.WT[name] = w; }
+  sniffing(v) { this.A.WT.sniff = v; }
+  lookAt(p, w = 1) { if (p) { this.A.look.copy(p); this.A.lookWT = w; } else this.A.lookWT = 0; }
+  wag(amp, freq = 4) { this.A.wagAmpT = amp; this.A.wagFreqT = freq; }
+  tail(lift) { this.A.tailLiftT = lift; }
+  pant(v) { this.A.pantT = v; }
+  mouth(v) { this.A.jawT = v; }
+  tongueOut(v) { this.A.tongueT = v; }
+  chew(on) { this.A.chew = on ? 1 : 0; }
+  alertEars(v) { this.A.alertT = v; }
+  earsBack(v) { this.A.earsBackT = v; }
+  eyesClose(v) { this.A.eyesClosedT = v; }
+  tiltHead(a) { this.A.tiltT = a; }
+  shake() { this.A.shake = 0.95; }
+  kick(on) { this.A.kick = on ? Math.max(this.A.kick, 0.001) : 0; }
+
+  teleport(p, yaw) { this.pos.copy(p); if (yaw !== undefined) this.yaw = yaw; this.vel.set(0, 0, 0); this.yawRate = 0; this.A.headInit = false; this.A.speed = 0; }
+  get fwd() { return _v4.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
+  collarWorld(out) { return this.collarAnchor.getWorldPosition(out); }
+  noseWorld(out) { return this.nose.getWorldPosition(out); }
+  headWorld(out) { return this.head.getWorldPosition(out); }
+
+  /* ---- 매 프레임 ---- */
+  update(dt, env) {
+    const A = this.A, B = this.B, sc = this.sc, { w, h, l } = this.dims;
+    A.t += dt;
+    for (const k of POSE_KEYS) A.W[k] = damp(A.W[k], A.WT[k], k === 'sniff' ? 6 : A.poseRate, dt);
+    let wsum = 0; for (const k of POSE_KEYS) if (k !== 'sniff') wsum += A.W[k];
+    const stand = clamp(1 - wsum, 0, 1);
+
+    /* 보행 */
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    const want = Math.max(sp, Math.abs(this.yawRate) * 0.07);
+    A.speed = damp(A.speed, want, 12, dt);
+    if (A.gait === 'walk' && A.speed > 0.68) A.gait = 'trot';
+    else if (A.gait === 'trot' && A.speed < 0.5) A.gait = 'walk';
+    else if (A.gait === 'trot' && A.speed > 1.95) A.gait = 'gallop';
+    else if (A.gait === 'gallop' && A.speed < 1.6) A.gait = 'trot';
+    const G = GAITS[A.gait];
+    for (let i = 0; i < 4; i++) {
+      let d = G.off[i] - A.off[i]; d -= Math.round(d);
+      A.off[i] = (A.off[i] + d * (1 - Math.exp(-8 * dt)) + 1) % 1;
+    }
+    const Lg = (this.legs[0].a + this.legs[0].b) * 0.9;
+    let f = A.speed * G.beta / (2 * Lg * Math.sin(G.th));
+    f = clamp(f, G.fmin, G.fmax);
+    A.phase = (A.phase + f * dt) % 1;
+    const S = A.speed * G.beta / f;
+    const gw = smooth(clamp((A.speed - 0.012) / 0.09, 0, 1)) * stand;
+    const ph2 = 2 * Math.PI * A.phase;
+    let bob, pOsc = 0, rOsc = G.rollA * Math.sin(ph2) * gw;
+    if (A.gait === 'gallop') { bob = G.bob * Math.sin(ph2) * gw; pOsc = G.pitchA * Math.sin(ph2 + 1.2) * gw; }
+    else bob = -G.bob * Math.abs(Math.sin(ph2 * 2)) * gw;
+    bob *= sc;
+
+    /* 자세 블렌드 */
+    let dy = 0, dz = 0, pitch = 0, roll = 0, neckOff = 0;
+    for (const k of POSE_KEYS) {
+      const wk = A.W[k]; if (wk < 1e-3) continue;
+      const P = this.P[k]; dy += P.dy * wk; dz += P.dz * wk; pitch += P.pitch * wk; roll += P.roll * wk; neckOff += (P.neck || 0) * wk;
+    }
+    // 경사
+    const fw = this.fwd.clone();
+    const hF = env.terrainH(this.pos.x + fw.x * l * 0.7, this.pos.z + fw.z * l * 0.7);
+    const hB = env.terrainH(this.pos.x - fw.x * l * 0.7, this.pos.z - fw.z * l * 0.7);
+    pitch += Math.atan2(hF - hB, l * 1.4) * stand;
+    // 몸 털기
+    let shakeRoll = 0;
+    if (A.shake > 0) {
+      A.shake -= dt; const e = clamp(A.shake / 0.95, 0, 1);
+      shakeRoll = Math.sin(A.t * 2 * Math.PI * 6.5) * 0.42 * Math.sin(Math.PI * e);
+    }
+    // 호흡
+    const brF = lerp(0.42, 3.3, A.pant); A.breath += 2 * Math.PI * brF * dt;
+    const br = Math.sin(A.breath) * lerp(0.016, 0.028, A.pant);
+    this.torso.scale.set(1 + br * 0.5, 1 + br, 1); this.chest.scale.set(1 + br * 0.6, 1 + br, 1);
+
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.body.position.set(0, this.bodyY + dy + bob, dz);
+    this.body.rotation.set(-(pitch + pOsc), 0, roll + rOsc + shakeRoll);
+    this.root.updateMatrixWorld(true);
+
+    /* 머리 시선 */
+    A.lookW = damp(A.lookW, A.lookWT, 5, dt);
+    A.idleT -= dt;
+    const movingFwd = _v1.copy(this.pos).addScaledVector(fw, 0.7).setY(this.pos.y + 0.06 * sc);
+    if (A.idleT <= 0) {
+      A.idleT = rand(1.5, 4);
+      A.idleLook.copy(this.pos).add(_v2.set(rand(-1, 1), 0, rand(-0.2, 1)).applyAxisAngle(UP, this.yaw).multiplyScalar(1.2)).setY(this.pos.y + rand(0, 0.25));
+    }
+    const base = A.speed > 0.08 ? movingFwd : A.idleLook;
+    const tgt = _v3.copy(base).lerp(A.look, A.lookW);
+    const sn = A.W.sniff;
+    if (sn > 0.01) {
+      const spot = A.sniffSpot || _v2.copy(this.pos).addScaledVector(fw, l + 0.11 * sc).setY(env.terrainH(this.pos.x + fw.x * 0.2, this.pos.z + fw.z * 0.2));
+      const sx = Math.sin(A.t * 2.3) * 0.035 + Math.sin(A.t * 5.1) * 0.012, sz = Math.cos(A.t * 1.7) * 0.03;
+      _v2.copy(spot).add(_v1.set(sx, 0, sz).applyAxisAngle(UP, this.yaw));
+      tgt.lerp(_v2, sn);
+    }
+    this.neck.getWorldPosition(_v1);
+    this.body.getWorldQuaternion(_q1).invert();
+    const dir = _v2.subVectors(tgt, _v1).applyQuaternion(_q1);
+    const yawT = clamp(Math.atan2(dir.x, dir.z), -1.3, 1.3);
+    const pitT = clamp(Math.atan2(dir.y, Math.hypot(dir.x, dir.z)), -1.35, 0.8);
+    const lk = sn > 0.5 ? 9 : 6;
+    A.hy = damp(A.hy, yawT, lk, dt); A.hp = damp(A.hp, pitT, lk, dt);
+    A.tilt = damp(A.tilt, A.tiltT, 4, dt);
+    const bp = pitch;
+    const nudge = sn > 0.4 ? Math.sin(A.t * 60) * 0.012 * sn : 0; // 킁킁 코 떨림
+    this.neck.rotation.set(-this.neckRest + bp * 0.8 + neckOff - A.hp * 0.45, A.hy * 0.45, 0);
+    this.head.rotation.set(this.neckRest - bp * 0.8 - neckOff - A.hp * 0.55 + nudge, A.hy * 0.55, A.tilt - shakeRoll * 1.2);
+    this.neck.updateMatrixWorld(true);
+
+    /* 다리 IK */
+    this.root.getWorldQuaternion(_q3);
+    const kickOn = A.kick > 0; if (kickOn) A.kick += dt;
+    for (let i = 0; i < 4; i++) {
+      const L = this.legs[i];
+      const p = (A.phase + A.off[i]) % 1;
+      let gz, gy;
+      if (p < G.beta) { gz = S * (0.5 - p / G.beta); gy = 0; L.flex = damp(L.flex, 0, 20, dt); }
+      else { const s = (p - G.beta) / (1 - G.beta); gz = S * (-0.5 + smooth(s)); gy = G.lift * sc * Math.sin(Math.PI * s); L.flex = Math.sin(Math.PI * s); }
+      const foot = _v1.copy(L.neutral);
+      foot.z += gz * gw; foot.y += gy * gw;
+      for (const k of POSE_KEYS) { const wk = A.W[k]; if (wk > 1e-3) foot.addScaledVector(this.P[k].feet[i], wk); }
+      // 귀 긁기: 발 진동
+      const scr = L.s > 0 ? A.W.scratchL : A.W.scratchR;
+      if (!L.front && scr > 0.3) { foot.y += Math.sin(A.t * 2 * Math.PI * 7) * 0.016 * sc * scr; foot.z += Math.cos(A.t * 2 * Math.PI * 7) * 0.01 * scr; }
+      // 땅 차기
+      if (!L.front && kickOn) {
+        const k = Math.max(0, Math.sin(A.kick * 2 * Math.PI * 3.2 + (L.s > 0 ? 0 : Math.PI)));
+        foot.z -= 0.075 * sc * k; foot.y += 0.018 * sc * k;
+      }
+      foot.y += B.pawR * 0.75;
+      foot.applyQuaternion(_q3).add(this.root.position);
+      const gh = env.terrainH(foot.x, foot.z) - this.pos.y;
+      foot.y += gh;
+      const pole = _v2.copy(fw).multiplyScalar(L.front ? 1 : -1).add(_v3.set(0, 0, 0));
+      this._ik(L, foot, pole);
+      // 발바닥은 땅과 평행, 앞발은 들 때 접힘
+      L.lower.getWorldQuaternion(_q2).invert();
+      L.paw.quaternion.copy(_q2).multiply(_q3);
+      if (L.front && L.flex > 0.01) L.paw.quaternion.multiply(_q1.setFromAxisAngle(XAXIS, L.flex * gw * 1.1));
+    }
+
+    /* 꼬리 */
+    A.wagAmp = damp(A.wagAmp, A.wagAmpT, 4, dt); A.wagFreq = damp(A.wagFreq, A.wagFreqT, 3, dt);
+    A.tailLift = damp(A.tailLift, A.tailLiftT, 3, dt);
+    A.wagPh += 2 * Math.PI * A.wagFreq * dt;
+    this.tailWag.rotation.z = Math.sin(A.wagPh) * A.wagAmp * 0.65 + shakeRoll * 0.8;
+    for (let i = 0; i < this.tailSegs.length; i++) {
+      const g = this.tailSegs[i];
+      g.rotation.x = -this.tailRest[i] * A.tailLift;
+      g.rotation.y = Math.sin(A.wagPh - (i + 1) * 0.7) * A.wagAmp * (0.3 + 0.25 * i);
+    }
+
+    /* 입, 혀, 눈 */
+    A.pant = damp(A.pant, A.pantT, 1.5, dt);
+    A.jaw = damp(A.jaw, A.jawT, 8, dt);
+    let jaw = Math.max(A.jaw, A.pant * (0.2 + 0.045 * Math.sin(A.breath)));
+    if (A.chew) jaw = Math.max(jaw, 0.13 * (0.5 + 0.5 * Math.sin(A.t * 2 * Math.PI * 3.3)));
+    this.jaw.rotation.x = jaw;
+    A.tongue = damp(A.tongue, Math.max(A.tongueT, A.pant), 5, dt);
+    this.tongue.scale.set(1, 1, 1 + A.tongue * 0.55);
+    this.tongue.position.set(0, 0.001 - A.tongue * 0.004, this.tongueZ * (1 + A.tongue * 0.5));
+    A.eyesClosed = damp(A.eyesClosed, A.eyesClosedT, 8, dt);
+    A.blinkT -= dt;
+    if (A.blinkT < 0) { A.blink = 0.14; A.blinkT = rand(1.8, 6); }
+    A.blink = Math.max(0, A.blink - dt);
+    const ey = Math.min(1 - A.eyesClosed * 0.85, A.blink > 0 ? 0.15 : 1);
+    for (const e of this.eyes) e.scale.set(1, ey, 1);
+
+    /* 귀 스프링 */
+    A.alert = damp(A.alert, A.alertT, 6, dt); A.earsBack = damp(A.earsBack, A.earsBackT, 5, dt);
+    this.head.getWorldPosition(_v1);
+    if (!A.headInit) { A.headPrev.copy(_v1); A.headVel.set(0, 0, 0); A.headInit = true; }
+    const vel = _v2.subVectors(_v1, A.headPrev).divideScalar(Math.max(dt, 1e-3));
+    const acc = _v3.subVectors(vel, A.headVel).divideScalar(Math.max(dt, 1e-3));
+    A.headVel.copy(vel); A.headPrev.copy(_v1);
+    acc.clampLength(0, 40);
+    this.head.getWorldQuaternion(_q2);
+    const accL = acc.applyQuaternion(_q2.clone().invert());
+    const downL = _v1.copy(DOWN).applyQuaternion(_q2.invert());
+    for (const e of this.ears) {
+      let rx, rz, K, D, c;
+      if (e.drop) {
+        rx = Math.atan2(-downL.z, -downL.y) * 0.75 - A.alert * 0.35 + A.earsBack * 0.35;
+        rz = e.s * (0.22 + A.alert * 0.35 + 0.15 * A.earsBack) + Math.atan2(downL.x, -downL.y) * 0.6;
+        K = 170; D = 7; c = 4.2;
+      } else {
+        rx = 0.12 - A.earsBack * 0.9 + A.alert * 0.15; rz = -e.s * (0.32 - A.alert * 0.2 + A.earsBack * 0.25);
+        K = 520; D = 14; c = 1.1;
+      }
+      e.vx += (-(e.x - rx) * K - e.vx * D + accL.z * c) * dt;
+      e.vz += (-(e.z - rz) * K - e.vz * D + (-accL.y * e.s + accL.x * 0.8) * c) * dt;
+      e.x += e.vx * dt; e.z += e.vz * dt;
+      e.x = clamp(e.x, -1.6, 1.6); e.z = clamp(e.z, -1.4, 1.4);
+      e.g.rotation.set(e.x, 0, e.z);
+    }
+  }
+
+  _ik(L, T, pole) {
+    const H = new V3().setFromMatrixPosition(L.hip.matrixWorld);
+    const a = L.a, b = L.b;
+    const d = new V3().subVectors(T, H);
+    let dist = d.length();
+    dist = clamp(dist, Math.abs(a - b) + 0.004, (a + b) * 0.998);
+    d.normalize();
+    const cosA = clamp((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1);
+    const n = new V3().crossVectors(d, pole);
+    if (n.lengthSq() < 1e-8) n.set(1, 0, 0);
+    n.normalize();
+    const k = d.clone().applyAxisAngle(n, Math.acos(cosA));
+    this._aim(L.upper, k);
+    const K = H.clone().addScaledVector(k, a);
+    const Tc = H.addScaledVector(d, dist);
+    this._aim(L.lower, Tc.sub(K).normalize());
+  }
+  _aim(bone, dirW) {
+    bone.parent.getWorldQuaternion(_q1).invert();
+    const dl = _v3.copy(dirW).applyQuaternion(_q1).normalize();
+    bone.quaternion.setFromUnitVectors(DOWN, dl);
+    bone.updateMatrixWorld(true);
+  }
+
+  dispose() {
+    this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    for (const m of this.furMats) m.dispose();
+    this.root.removeFromParent();
+  }
+}
+
+
+/* ---------- 지형 지도: 카메라 hit-test 점들을 20cm 격자로 모음 ---------- */
+class TerrainMap {
+  constructor() { this.cell = 0.2; this.reset(false, null); }
+  reset(flat, y) {
+    this.cells = new Map(); this.flat = flat; this.floorY = y; this.walkCount = 0; this.dirty = [];
+  }
+  key(ix, iz) { return ix + ',' + iz; }
+  cellAt(x, z, create) {
+    const ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell), k = this.key(ix, iz);
+    let c = this.cells.get(k);
+    if (!c && create) { c = { ix, iz, x: (ix + 0.5) * this.cell, z: (iz + 0.5) * this.cell, h: 0, n: 0, wall: 0, walk: false, block: false, idx: -1 }; this.cells.set(k, c); }
+    return c;
+  }
+  addHit(p, ny, camY) {
+    if (this.floorY === null) {
+      if (ny > 0.85 && p.y < camY - 0.75) this.floorY = p.y; else return;
+    }
+    const c = this.cellAt(p.x, p.z, true);
+    if (ny > 0.85) {
+      c.h = c.n ? lerp(c.h, p.y, 0.2) : p.y; c.n++;
+      if (Math.abs(p.y - this.floorY) < 0.15) this.floorY = lerp(this.floorY, p.y, 0.01);
+    } else if (ny < 0.5) c.wall = Math.min(c.wall + 1, 30);
+    else return;
+    const was = c.walk;
+    c.walk = c.n > 0 && c.wall < 3 && Math.abs(c.h - this.floorY) < 0.1;
+    c.block = c.wall >= 3 || (c.n > 1 && Math.abs(c.h - this.floorY) >= 0.1);
+    if (c.walk !== was) this.walkCount += c.walk ? 1 : -1;
+    this.dirty.push(c);
+  }
+  markBlock(x, z, r) {
+    for (let ix = Math.floor((x - r) / this.cell); ix <= Math.floor((x + r) / this.cell); ix++)
+      for (let iz = Math.floor((z - r) / this.cell); iz <= Math.floor((z + r) / this.cell); iz++) {
+        const c = this.cellAt((ix + 0.5) * this.cell, (iz + 0.5) * this.cell, true);
+        c.block = true; c.wall = 30; c.h = this.floorY ?? 0;
+      }
+  }
+  get area() { return this.walkCount * this.cell * this.cell; }
+  _h(ix, iz) {
+    const c = this.cells.get(this.key(ix, iz));
+    return c && c.walk ? c.h : this.floorY;
+  }
+  heightAt(x, z) {
+    if (this.floorY === null) return 0;
+    if (this.flat) return this.floorY;
+    const fx = x / this.cell - 0.5, fz = z / this.cell - 0.5;
+    const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+    return lerp(lerp(this._h(ix, iz), this._h(ix + 1, iz), tx), lerp(this._h(ix, iz + 1), this._h(ix + 1, iz + 1), tx), tz);
+  }
+  blocked(x, z) { const c = this.cellAt(x, z, false); return !!(c && c.block); }
+  nearestBlock(p, r) {
+    let best = null, bd = r;
+    for (const c of this.cells.values()) {
+      if (!c.block) continue;
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best ? new V3(best.x, this.floorY ?? 0, best.z) : null;
+  }
+  randomWalkable(center, r, avoid, avoidR = 0.35) {
+    for (let i = 0; i < 20; i++) {
+      const a = rand(0, Math.PI * 2), d = Math.sqrt(Math.random()) * r;
+      const x = center.x + Math.sin(a) * d, z = center.z + Math.cos(a) * d;
+      if (avoid && Math.hypot(x - avoid.x, z - avoid.z) < avoidR) continue;
+      const c = this.cellAt(x, z, false);
+      if (c && c.block) continue;
+      if (!this.flat && i < 14 && !(c && c.walk)) continue;
+      return new V3(x, this.heightAt(x, z), z);
+    }
+    return null;
+  }
+}
+
+/* 스캔된 바닥 점 표시 */
+class ScanDots {
+  constructor(max = 5000) {
+    const g = new THREE.CircleGeometry(0.018, 10).rotateX(-Math.PI / 2);
+    this.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false });
+    this.mesh = new THREE.InstancedMesh(g, this.mat, max);
+    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
+    this.max = max; this._m = new THREE.Matrix4(); this._c = new THREE.Color();
+  }
+  clear() { this.mesh.count = 0; }
+  sync(map) {
+    if (!map.dirty.length) return;
+    for (const c of map.dirty) {
+      if (c.idx < 0) { if (this.mesh.count >= this.max) continue; c.idx = this.mesh.count++; }
+      this._m.makeTranslation(c.x, (c.walk ? c.h : map.floorY) + 0.003, c.z);
+      this.mesh.setMatrixAt(c.idx, this._m);
+      this.mesh.setColorAt(c.idx, this._c.set(c.block ? 0xff7a5c : 0xffffff));
+    }
+    map.dirty.length = 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+/* 배치 표시 링 */
+function makeReticle() {
+  const g = new THREE.Group();
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.125, 48).rotateX(-Math.PI / 2), m);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 16).rotateX(-Math.PI / 2), m);
+  g.add(ring, dot); g.visible = false; g.renderOrder = 3;
+  g.userData.ring = ring;
+  return g;
+}
+
+/* ---------- 리드줄: 베를레 로프 + 튜브 메시 ---------- */
+class Leash {
+  constructor(len = 1.8, n = 26, radius = 0.0042) {
+    this.len = len; this.n = n; this.seg = len / n; this.r = radius; this.radial = 6;
+    this.p = []; this.o = [];
+    for (let i = 0; i <= n; i++) { this.p.push(new V3()); this.o.push(new V3()); }
+    const R = this.radial, verts = (n + 1) * R;
+    this.pos = new Float32Array(verts * 3); this.nor = new Float32Array(verts * 3);
+    const idx = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < R; j++) {
+      const a = i * R + j, b = i * R + (j + 1) % R, c = (i + 1) * R + j, d = (i + 1) * R + (j + 1) % R;
+      idx.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(this.nor, 3));
+    geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(geo, gradeMat(new THREE.MeshStandardMaterial({ color: 0xd8392b, roughness: 0.55 })));
+    this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.layers.enable(1);
+    this.tension = 0;
+  }
+  reset(a, b) { for (let i = 0; i <= this.n; i++) { this.p[i].lerpVectors(a, b, i / this.n); this.o[i].copy(this.p[i]); } }
+  update(dt, a, b, groundAt) {
+    const n = this.n, g = -9.8 * dt * dt;
+    for (let i = 1; i < n; i++) {
+      const p = this.p[i], o = this.o[i];
+      const vx = (p.x - o.x) * 0.975, vy = (p.y - o.y) * 0.975, vz = (p.z - o.z) * 0.975;
+      o.copy(p); p.x += vx; p.y += vy + g; p.z += vz;
+    }
+    this.p[0].copy(a); this.p[n].copy(b);
+    const seg = this.seg;
+    for (let it = 0; it < 22; it++) {
+      for (let i = 0; i < n; i++) {
+        const p1 = this.p[i], p2 = this.p[i + 1];
+        const dx = p2.x - p1.x, dy = p2.y - p1.y, dz = p2.z - p1.z, d = Math.hypot(dx, dy, dz);
+        if (d <= seg || d < 1e-6) continue;
+        const k = (d - seg) / d;
+        const w1 = i === 0 ? 0 : (i + 1 === n ? 1 : 0.5), w2 = i + 1 === n ? 0 : (i === 0 ? 1 : 0.5);
+        p1.x += dx * k * w1; p1.y += dy * k * w1; p1.z += dz * k * w1;
+        p2.x -= dx * k * w2; p2.y -= dy * k * w2; p2.z -= dz * k * w2;
+      }
+      for (let i = 1; i < n; i++) { const p = this.p[i], gy = groundAt(p.x, p.z) + this.r; if (p.y < gy) p.y = gy; }
+    }
+    this.tension = a.distanceTo(b) / this.len;
+    this._geo();
+  }
+  _geo() {
+    const n = this.n, R = this.radial, t = new V3(), nn = new V3(), bb = new V3(), tmp = new V3();
+    for (let i = 0; i <= n; i++) {
+      const a = this.p[Math.max(0, i - 1)], b = this.p[Math.min(n, i + 1)];
+      t.subVectors(b, a); if (t.lengthSq() < 1e-10) t.set(0, 0, 1); t.normalize();
+      nn.crossVectors(t, Math.abs(t.y) > 0.9 ? XAXIS : UP).normalize();
+      bb.crossVectors(t, nn);
+      for (let j = 0; j < R; j++) {
+        const ang = j / R * Math.PI * 2;
+        tmp.copy(nn).multiplyScalar(Math.cos(ang)).addScaledVector(bb, Math.sin(ang));
+        const k = (i * R + j) * 3, p = this.p[i];
+        this.pos[k] = p.x + tmp.x * this.r; this.pos[k + 1] = p.y + tmp.y * this.r; this.pos[k + 2] = p.z + tmp.z * this.r;
+        this.nor[k] = tmp.x; this.nor[k + 1] = tmp.y; this.nor[k + 2] = tmp.z;
+      }
+    }
+    const geo = this.mesh.geometry;
+    geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
+  }
+}
+
+/* 그림자: 바닥 그림자 받이 + 몸 아래 접지 그림자 */
+function makeBlobTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, '#fff'); gr.addColorStop(0.45, '#9a9a9a'); gr.addColorStop(1, '#000');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 128, 128); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+class GroundShadow {
+  constructor() {
+    this.catcher = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.32, depthWrite: false }));
+    this.catcher.receiveShadow = true; this.catcher.renderOrder = 1;
+    this.blobG = new THREE.Group();
+    this.blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: makeBlobTexture(), transparent: true, opacity: 0.5, depthWrite: false });
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.blobMat);
+    this.blob.renderOrder = 1; this.blobG.add(this.blob);
+  }
+  update(dog, groundY, lie) {
+    const { w, l } = dog.dims;
+    this.catcher.position.set(dog.pos.x, groundY + 0.001, dog.pos.z);
+    this.blobG.position.set(dog.pos.x, groundY + 0.002, dog.pos.z);
+    this.blobG.rotation.y = dog.yaw;
+    this.blob.scale.set(w * 4.4 * (1 + lie * 0.25), 1, l * 3.4 * (1 + lie * 0.15));
+    this.blobMat.opacity = 0.42 + lie * 0.25;
+  }
+}
+
+/* 간식 (뼈다귀 과자) */
+function makeTreat() {
+  const g = new THREE.Group();
+  const m = gradeMat(new THREE.MeshStandardMaterial({ color: 0xb8763c, roughness: 0.8 }));
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.04, 10).rotateZ(Math.PI / 2), m);
+  g.add(bar);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const k = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), m);
+    k.position.set(sx * 0.021, 0, sz * 0.006); g.add(k);
+  }
+  g.position.y = 0.008; g.traverse(o => { o.castShadow = true; o.layers.enable(1); });
+  const holder = new THREE.Group(); holder.add(g); holder.visible = false;
+  return holder;
+}
+
+
+/* ---------- 행동 AI ----------
+   욕구(냄새 호기심·배뇨·주인 확인·체력·흥분)가 시간에 따라 차오르고,
+   주인의 움직임(걷기/멈춤)과 리드줄 장력에 반응해 상태를 고름 */
+const _b1 = new V3(), _b2 = new V3(), _bp = new V3(), _bc = new V3();
+
+class Brain {
+  constructor(dog, ctx) {
+    this.dog = dog; this.ctx = ctx; this.T = dog.B.temper; this.name = ctx.name || '코코';
+    this.N = { sniff: 0.45, bladder: 0.35, energy: 1, excite: 0.8, fatigue: 0 };
+    this.stats = { sniff: 0, mark: 0, treat: 0, pet: 0, zoom: 0 };
+    this.D = { speed: 0, yaw: dog.yaw, face: false };
+    this.speed = 0; this.taut = 0; this.wasTaut = false; this.hapT = 0;
+    this.side = chance(0.5) ? 1 : -1;
+    this.cd = { alert: rand(18, 40), zoom: rand(25, 50), side: rand(15, 35), glance: rand(3, 7), goSniff: rand(5, 11) };
+    this.scents = []; this.label = ''; this.state = null; this.st = {}; this.t = 0;
+    this.go(ctx.initial || 'follow');
+  }
+
+  /* --- 상태 전환 --- */
+  go(name, data = {}) {
+    const S = this.S[name];
+    if (this.state && this.S[this.state].exit) this.S[this.state].exit.call(this);
+    this.prev = this.state; this.prevData = this.data;
+    this.state = name; this.data = data; this.st = {}; this.t = 0;
+    if (S.enter) S.enter.call(this, data);
+  }
+  say(s) { this.label = s; }
+
+  /* --- 이동 도우미 --- */
+  moveTo(p, maxSpeed, arrive = 0.06) {
+    const d = this.dog, dx = p.x - d.pos.x, dz = p.z - d.pos.z, dist = Math.hypot(dx, dz);
+    if (dist > 0.01) this.D.yaw = Math.atan2(dx, dz);
+    this.D.speed = dist < arrive ? 0 : Math.min(maxSpeed, dist * 2.4 + 0.06);
+    this.D.face = false;
+    return dist;
+  }
+  hold(face) {
+    this.D.speed = 0;
+    if (face) { const d = this.dog; this.D.yaw = Math.atan2(face.x - d.pos.x, face.z - d.pos.z); this.D.face = true; }
+    else this.D.face = false;
+  }
+  reach() { // 리드줄이 허락하는 수평 반경
+    const O = this.ctx.O, L = this.ctx.leash.len, dy = O.hand.y - (this.dog.pos.y + this.dog.collarLocal.y);
+    return Math.sqrt(Math.max(L * L - dy * dy, 0.09));
+  }
+  frontOfOwner(dist) { const O = this.ctx.O; return _b2.copy(O.pos).addScaledVector(O.fwd, dist); }
+
+  locomote(dt) {
+    const d = this.dog, D = this.D, O = this.ctx.O, map = this.ctx.terrain;
+    _bp.copy(d.pos);
+    const diff = wrapA(D.yaw - d.yaw);
+    const maxTurn = lerp(6, 3.2, clamp(this.speed / 2.6, 0, 1));
+    d.yawRate = (D.speed > 0.01 || D.face) ? clamp(diff * 8, -maxTurn, maxTurn) : 0;
+    d.yaw = wrapA(d.yaw + d.yawRate * dt);
+    const align = Math.max(0, Math.cos(diff));
+    const tgt = D.speed * align * align;
+    const acc = tgt > this.speed ? 4.2 : 6.5;
+    this.speed += clamp(tgt - this.speed, -acc * dt, acc * dt);
+    const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw);
+    const nx = d.pos.x + fx * this.speed * dt, nz = d.pos.z + fz * this.speed * dt;
+    if (map.blocked(nx + fx * 0.14, nz + fz * 0.14)) { this.speed *= 0.2; this.st.blocked = (this.st.blocked || 0) + dt; }
+    else { d.pos.x = nx; d.pos.z = nz; }
+    // 주인 발 피하기
+    const ox = d.pos.x - O.pos.x, oz = d.pos.z - O.pos.z, od = Math.hypot(ox, oz), minD = 0.3;
+    if (od < minD && od > 1e-4) { d.pos.x = O.pos.x + ox / od * minD; d.pos.z = O.pos.z + oz / od * minD; }
+    // 리드줄 제약
+    _bc.copy(d.collarLocal).applyAxisAngle(UP, d.yaw).add(d.pos);
+    const L = this.ctx.leash.len, dy = _bc.y - O.hand.y;
+    const maxH = Math.sqrt(Math.max(L * L - dy * dy, 0.04));
+    const hx = _bc.x - O.hand.x, hz = _bc.z - O.hand.z, hd = Math.hypot(hx, hz);
+    this.taut = hd / maxH;
+    if (hd > maxH && this.state !== 'menu') { const k = maxH / hd - 1; d.pos.x += hx * k; d.pos.z += hz * k; }
+    d.pos.y = damp(d.pos.y, map.heightAt(d.pos.x, d.pos.z), 14, dt);
+    // 애니메이션용 속도: 앞으로 가는 성분만 (뒤로 끌리면 발이 미끄러짐 = 버팀)
+    const mvx = d.pos.x - _bp.x, mvz = d.pos.z - _bp.z, fwdV = (mvx * fx + mvz * fz) / Math.max(dt, 1e-3);
+    d.vel.set(fx * Math.max(0, fwdV), 0, fz * Math.max(0, fwdV));
+    // 줄이 팽팽해지는 순간 진동
+    this.hapT -= dt;
+    const tautNow = this.taut > 0.995 && this.state !== 'menu';
+    if (tautNow && !this.wasTaut && this.hapT < 0) { this.ctx.haptic?.(22); this.hapT = 0.5; }
+    this.wasTaut = tautNow;
+  }
+
+  /* --- 냄새 지점 관리 --- */
+  updateScents() {
+    const O = this.ctx.O, map = this.ctx.terrain;
+    this.scents = this.scents.filter(s => !s.used && flatDist(s.p, O.pos) < 4.5);
+    let guard = 0;
+    while (this.scents.length < 6 && guard++ < 10) {
+      const r = new V3(-O.fwd.z, 0, O.fwd.x);
+      const p = O.pos.clone().addScaledVector(O.fwd, rand(0.6, 3)).addScaledVector(r, rand(-1.3, 1.3));
+      if (map.blocked(p.x, p.z)) continue;
+      if (!map.flat) { const c = map.cellAt(p.x, p.z, false); if (!c || !c.walk) continue; }
+      p.y = map.heightAt(p.x, p.z);
+      this.scents.push({ p, used: false });
+    }
+  }
+  nearScent(r) {
+    const d = this.dog, f = d.fwd;
+    let best = null, bd = r;
+    for (const s of this.scents) {
+      const dx = s.p.x - d.pos.x, dz = s.p.z - d.pos.z, dist = Math.hypot(dx, dz);
+      if (dist < bd && (dx * f.x + dz * f.z) / Math.max(dist, 1e-3) > 0.15) { bd = dist; best = s; }
+    }
+    return best;
+  }
+
+  /* --- 명령 --- */
+  command(c, data) {
+    const s = this.state;
+    if (['menu', 'ghost'].includes(s)) return;
+    if (c === 'pet') { if (s !== 'pet' && s !== 'treat') this.go('pet', { back: s }); return; }
+    if (c === 'treat') { this.go('treat', data); return; }
+    if (c === 'goto') { if (!['treat', 'come'].includes(s)) this.go('sniff', { spot: data.p, called: true }); return; }
+    if (c === 'come') { this.go('come'); return; }
+    if (c === 'sit') {
+      if (s === 'sniff' && this.st.phase === 'sniff' && chance(this.T.stubborn * 0.8)) { this.ctx.toast?.(`${this.name}가 못 들은 척해요… 냄새가 더 궁금한가 봐요`); return; }
+      this.go('sitCmd');
+    }
+  }
+
+  /* --- 매 프레임 --- */
+  update(dt) {
+    const O = this.ctx.O, N = this.N, T = this.T, d = this.dog;
+    this.t += dt;
+    for (const k in this.cd) this.cd[k] -= dt;
+    N.sniff = Math.min(1.2, N.sniff + dt * 0.022 * (0.5 + T.curiosity));
+    N.bladder = Math.min(1.2, N.bladder + dt * (O.walking ? 0.011 : 0.004));
+    if (this.speed > 1.85) { N.fatigue += dt * 0.22; N.energy -= dt * 0.03; }
+    else N.fatigue = Math.max(0, N.fatigue - dt * 0.035);
+    N.energy = clamp(N.energy + dt * 0.004, 0, 1);
+    N.excite = damp(N.excite, 0.3, 0.04, dt);
+    d.pant(clamp(N.fatigue * 1.2 - 0.15, 0, 1));
+    if (!['menu', 'ghost'].includes(this.state)) this.updateScents();
+    // 갑자기 소리에 반응
+    const busy = ['alert', 'treat', 'pet', 'come', 'zoomies', 'mark', 'kick', 'resist', 'scratch', 'shake', 'stretch', 'menu', 'ghost', 'sitCmd'];
+    if (this.cd.alert < 0 && !busy.includes(this.state)) {
+      this.cd.alert = rand(25, 70) / (0.5 + T.alert);
+      if (chance(0.7)) this.go('alert', { back: this.state, backData: this.data });
+    }
+    this.S[this.state].update.call(this, dt);
+    this.locomote(dt);
+  }
+}
+
+/* ---------- 상태 정의 ---------- */
+Brain.prototype.S = {
+  /* 시작 화면: 포즈 쇼케이스 */
+  menu: {
+    enter() { this.st.i = 0; this.st.next = 0.2; },
+    update(dt) {
+      const d = this.dog, O = this.ctx.O;
+      this.hold(this.st.face || O.pos);
+      this.st.next -= dt;
+      if (this.st.next <= 0) {
+        const seq = ['sitLook', 'tilt', 'standLook', 'shake', 'lie', 'stretch', 'sniff', 'scratch', 'sitLook', 'turn'];
+        const k = seq[this.st.i++ % seq.length];
+        d.pose('stand'); d.sniffing(0); d.tiltHead(0); d.eyesClose(0); d.mouth(0); d.lookAt(O.cam); d.wag(0.4, 4.5); this.st.face = null;
+        this.st.next = rand(2.6, 3.6);
+        if (k === 'sitLook') d.pose('sit');
+        if (k === 'tilt') { d.pose('sit'); d.tiltHead(pick([-0.4, 0.4])); }
+        if (k === 'shake') { d.shake(); this.st.next = 1.6; }
+        if (k === 'lie') { d.pose('lie'); d.wag(0.15, 3); }
+        if (k === 'stretch') { d.pose('bow'); d.mouth(0.35); this.st.next = 1.8; }
+        if (k === 'sniff') { d.sniffing(1); d.lookAt(null); d.wag(0.15, 3); }
+        if (k === 'scratch') { d.pose(pick(['scratchL', 'scratchR'])); d.eyesClose(0.6); this.st.next = 2.2; }
+        if (k === 'turn') { this.st.face = _b1.set(rand(-1, 1), 0, rand(-1, 1)).clone(); d.lookAt(null); }
+      }
+    }
+  },
+  /* 배치 전 미리보기 */
+  ghost: {
+    enter() { this.dog.pose('sit'); this.dog.wag(0.45, 5); },
+    update() { const O = this.ctx.O; this.hold(O.pos); this.dog.lookAt(O.cam); }
+  },
+
+  follow: {
+    enter(data) {
+      const d = this.dog; d.pose('stand'); d.sniffing(0); d.lookAt(null); d.tail(1); d.eyesClose(0); d.tiltHead(0); d.mouth(0);
+      this.st.glance = 0; this.st.goSniff = 0;
+      this.st.catchUp = data.catchUp ? 2.2 : 0;
+      if (data.excited) this.N.excite = 1;
+    },
+    update(dt) {
+      const O = this.ctx.O, d = this.dog, T = this.T, N = this.N;
+      if (!O.walking && O.stillT > 0.7) return this.go('explore');
+      const ahead = 0.5 + T.pull * 0.55, right = _b1.set(-O.fwd.z, 0, O.fwd.x);
+      const target = this.frontOfOwner(ahead).addScaledVector(right, this.side * 0.3);
+      const tx = target.x - d.pos.x, tz = target.z - d.pos.z;
+      const along = tx * O.fwd.x + tz * O.fwd.z, lat = tx * right.x + tz * right.z;
+      if (along < 0.25) {
+        this.D.yaw = Math.atan2(O.fwd.x, O.fwd.z) - clamp(lat * 1.6, -0.6, 0.6);
+        this.D.speed = clamp(O.speed + along * 1.6, 0, 3); this.D.face = false;
+      } else this.moveTo(target, clamp(O.speed * 1.1 + along * 1.8, 0.3, 3));
+      // 표정
+      d.wag(0.3 + N.excite * 0.35, 4 + N.excite * 3);
+      this.st.catchUp -= dt;
+      if (this.st.catchUp > 0) this.say('마지못해 따라가요');
+      else if (this.speed > 1.9) this.say('신나서 뛰어가요');
+      else if (this.st.goSniff > 0) this.say('걸으면서 킁킁');
+      else this.say(T.pull > 0.55 ? '앞장서서 걸어요' : '옆에서 나란히 걸어요');
+      // 주인 돌아보기
+      if (this.st.glance > 0) { this.st.glance -= dt; if (this.st.glance <= 0) d.lookAt(null); }
+      else if (this.cd.glance < 0) {
+        this.cd.glance = rand(5, 11) * (1.4 - T.clingy * 0.6);
+        this.st.glance = rand(0.7, 1.3); d.lookAt(O.cam); d.wag(0.6, 6); this.say('주인을 슬쩍 돌아봐요');
+      }
+      // 걸으면서 바닥 냄새
+      if (this.st.goSniff > 0) { this.st.goSniff -= dt; if (this.st.goSniff <= 0) d.sniffing(0); }
+      else if (this.cd.goSniff < 0) { this.cd.goSniff = rand(5, 12); this.st.goSniff = rand(0.8, 1.7); d.sniffing(0.75); }
+      // 냄새 지점 발견
+      if (this.st.catchUp <= 0 && N.sniff > 0.5) {
+        const s = this.nearScent(1.0);
+        if (s) return this.go('sniff', { spot: s.p, scent: s });
+      }
+      // 기둥·벽 근처에서 영역표시 욕구
+      if (N.bladder > 0.75 && this.st.catchUp <= 0) {
+        const ob = this.ctx.terrain.nearestBlock(d.pos, 0.8);
+        if (ob) { const dir = _b1.subVectors(d.pos, ob).setY(0).normalize(); return this.go('sniff', { spot: ob.clone().addScaledVector(dir, 0.1), mark: true }); }
+      }
+      if (this.cd.side < 0) { this.cd.side = rand(18, 40); this.side *= -1; }
+    }
+  },
+
+  sniff: {
+    enter(data) {
+      this.st.spot = data.spot.clone(); this.st.phase = 'go'; this.st.taut = 0;
+      this.st.dur = rand(2.2, 6) * (0.6 + this.T.curiosity); this.st.sfx = 0;
+      this.say(data.called ? '거기로 가볼게요' : '냄새를 따라가요');
+      this.dog.pose('stand'); this.dog.lookAt(this.st.spot, 0.8);
+    },
+    update(dt) {
+      const d = this.dog, O = this.ctx.O, st = this.st, T = this.T;
+      if (st.phase === 'go') {
+        const reach = d.dims.l * 0.95 + 0.11 * d.sc;
+        const dir = _b1.subVectors(d.pos, st.spot).setY(0); const len = dir.length() || 1; dir.divideScalar(len);
+        const stand = _b2.copy(st.spot).addScaledVector(dir, reach);
+        const dist = this.moveTo(stand, len > 1.2 ? 1.6 : 0.7, 0.04);
+        if (dist < 0.05 || this.t > 4 || (this.taut > 0.99 && this.t > 0.8) || (st.blocked || 0) > 0.6) {
+          st.phase = 'sniff'; this.t = 0; d.A.sniffSpot = st.spot; d.sniffing(1); d.lookAt(null);
+          this.say('킁킁… 냄새 맡는 중'); d.wag(0.16, 3); d.tail(0.95);
+        }
+        return;
+      }
+      this.hold(st.spot);
+      st.sfx -= dt; if (st.sfx < 0) { st.sfx = rand(0.45, 1); this.ctx.sfx?.('sniff', d); }
+      if (this.taut > 0.98 && O.walking) {
+        st.taut += dt;
+        if (st.taut > 0.45 + T.stubborn * 1.3) {
+          if (!st.resisted && chance(T.stubborn + 0.15)) { st.resisted = true; this.finish(); return this.go('resist'); }
+          this.finish(); return this.go('follow', { catchUp: true });
+        }
+      } else st.taut = Math.max(0, st.taut - dt);
+      if (this.t > st.dur) {
+        this.finish();
+        if (this.data.mark || (this.N.bladder > 0.5 && chance(0.6))) return this.go('mark', { toward: st.spot });
+        return this.go(O.walking ? 'follow' : 'explore');
+      }
+    },
+    exit() { this.dog.sniffing(0); this.dog.A.sniffSpot = null; this.dog.lookAt(null); }
+  },
+
+  resist: {
+    enter() { this.dog.pose('brace'); this.dog.sniffing(0.3); this.st.dur = rand(0.8, 1.6); this.say('버티는 중… 더 맡고 싶어요'); this.ctx.haptic?.([30, 70, 30]); },
+    update() { this.D.speed = 0; this.D.face = false; if (this.t > this.st.dur) this.go('follow', { catchUp: true }); },
+    exit() { this.dog.pose('stand'); this.dog.sniffing(0); }
+  },
+
+  mark: {
+    enter(data) {
+      const d = this.dog;
+      if (d.sex === 'm') {
+        const left = _b1.set(Math.cos(d.yaw), 0, -Math.sin(d.yaw));
+        const lx = data.toward ? (data.toward.x - d.pos.x) * left.x + (data.toward.z - d.pos.z) * left.z : rand(-1, 1);
+        d.pose(lx > 0 ? 'markL' : 'markR'); this.st.dur = rand(2, 3.2); this.say('영역 표시 중');
+      } else { d.pose('squat'); this.st.dur = rand(3, 4.5); this.say('쉬야 하는 중'); }
+      d.tail(1.15); d.wag(0.08, 2); d.lookAt(null);
+    },
+    update() {
+      this.hold();
+      const early = this.taut > 0.99 && this.ctx.O.walking && this.t > 1.3;
+      if (this.t > this.st.dur || early) {
+        this.N.bladder = Math.max(0, this.N.bladder - 0.65); this.stats.mark++;
+        this.dog.pose('stand'); this.dog.tail(1);
+        if (!early && chance(0.45)) return this.go('kick');
+        return this.go(this.ctx.O.walking ? 'follow' : 'explore');
+      }
+    }
+  },
+  kick: {
+    enter() { this.dog.kick(true); this.st.dur = rand(1.1, 1.6); this.say('뒷발로 흙을 팍팍 차요'); },
+    update() { this.hold(); if (this.t > this.st.dur) this.go(this.ctx.O.walking ? 'follow' : 'explore'); },
+    exit() { this.dog.kick(false); }
+  },
+
+  explore: {
+    enter() {
+      const d = this.dog; d.pose('stand'); d.lookAt(null); d.tail(1);
+      this.st.target = null; this.st.pause = rand(0.3, 1); this.st.patience = rand(7, 15) * (1.4 - this.T.clingy * 0.5);
+      this.say('주변을 탐색해요');
+    },
+    update(dt) {
+      const O = this.ctx.O, d = this.dog, st = this.st, N = this.N;
+      if (O.walking) { N.excite = Math.min(1, N.excite + 0.3); return this.go('follow'); }
+      d.wag(0.25 + N.excite * 0.2, 3.5);
+      if (O.stillT > st.patience) return this.go('approach');
+      if (this.cd.zoom < 0 && N.excite > 0.6 && N.energy > 0.55) {
+        this.cd.zoom = rand(40, 90);
+        if (chance(this.T.energy * 0.6)) return this.go('zoomies');
+      }
+      if (st.pause > 0) { st.pause -= dt; this.hold(); return; }
+      if (!st.target) {
+        const R = Math.min(this.reach() - 0.2, 1.3);
+        st.target = this.ctx.terrain.randomWalkable(O.pos, Math.max(R, 0.4), O.pos, 0.4);
+        st.blocked = 0;
+        if (!st.target) { st.pause = 1; return; }
+      }
+      const dist = this.moveTo(st.target, 0.35 + N.energy * 0.25, 0.08);
+      if (dist < 0.1 || (st.blocked || 0) > 0.5 || (this.taut > 0.99 && this.t > 1)) {
+        st.target = null; st.pause = rand(0.8, 2.2); this.t = 0;
+        if (chance(this.T.curiosity * 0.55)) {
+          const f = d.fwd, sp = d.pos.clone().addScaledVector(f, d.dims.l + 0.12 * d.sc);
+          sp.y = this.ctx.terrain.heightAt(sp.x, sp.z);
+          return this.go('sniff', { spot: sp });
+        }
+      }
+    }
+  },
+
+  approach: {
+    enter() { this.say('주인 앞으로 다가와요'); this.dog.pose('stand'); this.dog.lookAt(this.ctx.O.cam, 0.7); },
+    update() {
+      const O = this.ctx.O;
+      if (O.walking) return this.go('follow');
+      const dist = this.moveTo(this.frontOfOwner(0.5), 1.0, 0.07);
+      this.dog.lookAt(O.cam, 0.7);
+      if (dist < 0.08 || this.t > 5 || (this.taut > 0.99 && this.t > 1.5)) this.go('sitWait');
+    }
+  },
+
+  sitWait: {
+    enter(data) {
+      const d = this.dog; d.pose('sit'); d.wag(data.beg ? 0.55 : 0.35, data.beg ? 6 : 3.5); d.tail(1);
+      this.st.next = rand(3, 7); this.st.dur = data.dur ?? rand(14, 26); this.st.sub = 0; this.st.subT = 0;
+      this.say(data.beg ? '더 주세요… 눈빛 발사' : '앉아서 주인을 올려다봐요');
+    },
+    update(dt) {
+      const O = this.ctx.O, d = this.dog, st = this.st;
+      if (O.walking) return this.go('getUp', { from: 'sit' });
+      this.hold(O.pos);
+      if (st.subT > 0) {
+        st.subT -= dt;
+        if (st.subT <= 0) { d.tiltHead(0); d.mouth(0); d.eyesClose(0); st.sub = 0; this.say('앉아서 주인을 올려다봐요'); }
+      } else d.lookAt(O.cam);
+      st.next -= dt;
+      if (st.next < 0 && st.subT <= 0) {
+        st.next = rand(3.5, 8);
+        const r = Math.random();
+        if (r < 0.3) { d.tiltHead(pick([-0.38, 0.38])); st.subT = 1.4; this.say('고개를 갸웃'); }
+        else if (r < 0.5) { d.lookAt(_b1.copy(O.pos).add(new V3(rand(-2, 2), 0.3, rand(-2, 2))).clone()); st.subT = 1.5; this.say('두리번두리번'); }
+        else if (r < 0.65) { d.mouth(0.62); d.eyesClose(1); d.lookAt(null); st.subT = 1.3; this.say('하아암… 하품'); }
+        else if (r < 0.8) return this.go('scratch', { back: st.dur - this.t });
+      }
+      if (this.t > st.dur) this.go('lie');
+    }
+  },
+  scratch: {
+    enter() { const k = pick(['scratchL', 'scratchR']); this.dog.pose(k); this.dog.tiltHead(k === 'scratchL' ? 0.3 : -0.3); this.dog.eyesClose(0.6); this.st.dur = rand(1.4, 2.4); this.say('뒷발로 귀를 긁어요'); },
+    update() { this.hold(); if (this.t > this.st.dur) this.go('sitWait', { dur: Math.max(4, this.data.back || 8) }); },
+    exit() { this.dog.tiltHead(0); this.dog.eyesClose(0); }
+  },
+  lie: {
+    enter() { const d = this.dog; d.pose('lie'); d.wag(0.1, 2.5); d.tail(0.75); d.eyesClose(0.35); this.st.next = rand(3, 6); this.st.up = 0; this.say('엎드려서 쉬어요'); },
+    update(dt) {
+      const O = this.ctx.O, d = this.dog, st = this.st;
+      if (O.walking) return this.go('getUp', { from: 'lie' });
+      this.hold();
+      st.next -= dt;
+      if (st.up > 0) { st.up -= dt; d.lookAt(O.cam); if (st.up <= 0) d.eyesClose(0.35); }
+      else { const f = d.fwd; d.lookAt(_b1.copy(d.pos).addScaledVector(f, 0.3).setY(d.pos.y), 1); }
+      if (st.next < 0) { st.next = rand(6, 12); st.up = rand(1.5, 3); d.eyesClose(0); }
+    },
+    exit() { this.dog.eyesClose(0); this.dog.tail(1); }
+  },
+  getUp: {
+    enter(data) { this.dog.pose('stand'); this.dog.lookAt(null); this.st.from = data.from; this.say('일어나요'); },
+    update() {
+      this.hold();
+      if (this.t < 0.45) return;
+      if (this.st.from === 'lie' && chance(0.6)) return this.go('stretch');
+      if (chance(0.25)) return this.go('shake');
+      this.go('follow', { excited: true });
+    }
+  },
+  stretch: {
+    enter() { this.dog.pose('bow'); this.dog.mouth(0.32); this.dog.eyesClose(0.8); this.say('기지개를 쭉~'); },
+    update() { this.hold(); if (this.t > 1.4) chance(0.5) ? this.go('shake') : this.go('follow', { excited: true }); },
+    exit() { this.dog.pose('stand'); this.dog.mouth(0); this.dog.eyesClose(0); }
+  },
+  shake: {
+    enter() { this.dog.shake(); this.say('몸을 부르르 털어요'); },
+    update() { this.hold(); if (this.t > 1.05) this.go('follow', { excited: true }); }
+  },
+  zoomies: {
+    enter() {
+      const d = this.dog, O = this.ctx.O;
+      this.st.ang = Math.atan2(d.pos.x - O.pos.x, d.pos.z - O.pos.z); this.st.dir = chance(0.5) ? 1 : -1;
+      this.st.dur = rand(3.5, 5.5); this.stats.zoom++; this.say('우다다다! 신났어요'); d.wag(0.65, 7); d.alertEars(0.3);
+    },
+    update(dt) {
+      const O = this.ctx.O;
+      if (O.walking && this.t > 1.5) return this.go('follow', { excited: true });
+      const R = clamp(this.reach() * 0.75, 0.5, 1.2);
+      this.st.ang += this.st.dir * (2.5 / R) * dt;
+      this.moveTo(_b1.copy(O.pos).add(_b2.set(Math.sin(this.st.ang) * R, 0, Math.cos(this.st.ang) * R)), 2.6, 0.02);
+      if (this.t > this.st.dur) { this.N.energy -= 0.3; this.N.fatigue += 0.7; this.go('explore'); }
+    },
+    exit() { this.dog.alertEars(0); }
+  },
+  alert: {
+    enter(data) {
+      const d = this.dog, f = d.fwd;
+      const ang = rand(-1.3, 1.3);
+      this.st.look = d.pos.clone().add(_b1.set(Math.sin(d.yaw + ang) * 3, 0.4, Math.cos(d.yaw + ang) * 3));
+      d.lookAt(this.st.look); d.alertEars(1); d.tail(1.2); d.wag(0.05, 2);
+      this.st.dur = rand(1.2, 2.4); this.st.bark = chance(this.T.alert * 0.55) ? rand(0.4, 0.8) : -1;
+      this.say('어? 무슨 소리지…');
+      this.st.keepPose = ['sitWait', 'lie', 'sitCmd'].includes(data.back);
+      if (!this.st.keepPose) d.pose('stand');
+    },
+    update(dt) {
+      this.hold();
+      if (this.st.bark > 0) { this.st.bark -= dt; if (this.st.bark <= 0) { this.ctx.sfx?.('bark', this.dog); this.say('멍! 멍!'); } }
+      if (this.t > this.st.dur) {
+        const back = this.data.back;
+        if (this.ctx.O.walking) return this.go('follow');
+        if (back === 'lie') return this.go('lie');
+        if (back === 'sitWait' || back === 'sitCmd') return this.go('sitWait', { dur: rand(6, 12) });
+        return this.go('explore');
+      }
+    },
+    exit() { this.dog.alertEars(0); this.dog.tail(1); this.dog.lookAt(null); }
+  },
+  come: {
+    enter() { this.say('"이리와!" 하니 달려와요'); this.dog.pose('stand'); this.dog.sniffing(0); this.dog.wag(0.6, 7); this.N.excite = 1; },
+    update() {
+      const O = this.ctx.O;
+      const dist = this.moveTo(this.frontOfOwner(0.48), 2.4, 0.07);
+      this.dog.lookAt(O.cam, 0.6);
+      if (dist < 0.09 || this.t > 4) this.go('sitWait', { dur: rand(8, 14) });
+    }
+  },
+  sitCmd: {
+    enter() { this.st.lat = rand(0.35, 0.9); this.dog.sniffing(0); this.dog.lookAt(this.ctx.O.cam); this.say('"앉아"를 듣고 있어요'); },
+    update() {
+      const O = this.ctx.O;
+      this.hold(O.pos);
+      this.dog.lookAt(O.cam);
+      if (this.t > this.st.lat && !this.st.sat) { this.st.sat = true; this.dog.pose('sit'); this.dog.wag(0.5, 5); this.say('앉았어요! 착하다'); }
+      if (this.st.sat && O.walking && this.t > 2) return this.go('getUp', { from: 'sit' });
+      if (this.t > 7) this.go('sitWait', { dur: rand(8, 15) });
+    }
+  },
+  treat: {
+    enter(data) { this.st.p = data.p.clone(); this.st.phase = 'go'; this.dog.pose('stand'); this.dog.sniffing(0); this.dog.wag(0.7, 8); this.N.excite = 1; this.say('간식이다! 달려가요'); },
+    update(dt) {
+      const d = this.dog, st = this.st;
+      if (st.phase === 'go') {
+        const reach = d.dims.l * 0.95 + 0.1 * d.sc;
+        const dir = _b1.subVectors(d.pos, st.p).setY(0); const len = dir.length() || 1; dir.divideScalar(len);
+        const dist = this.moveTo(_b2.copy(st.p).addScaledVector(dir, reach), 2.2, 0.03);
+        d.lookAt(st.p);
+        if (dist < 0.045 || this.t > 5) { st.phase = 'sniff'; this.t = 0; d.A.sniffSpot = st.p; d.sniffing(1); this.say('킁킁, 간식 확인'); }
+        return;
+      }
+      this.hold(st.p);
+      if (st.phase === 'sniff' && this.t > 0.5) { st.phase = 'eat'; this.t = 0; this.ctx.eatTreat?.(); d.chew(true); this.say('간식 냠냠'); this.stats.treat++; this.ctx.sfx?.('chew', d); }
+      if (st.phase === 'eat' && this.t > 1.8) { st.phase = 'lick'; this.t = 0; d.chew(false); d.sniffing(0); d.tongueOut(1); d.mouth(0.12); this.say('입맛 쩝쩝'); }
+      if (st.phase === 'lick' && this.t > 0.7) { d.tongueOut(0); d.mouth(0); this.go('sitWait', { dur: rand(6, 10), beg: true }); }
+    },
+    exit() { this.dog.chew(false); this.dog.sniffing(0); this.dog.A.sniffSpot = null; this.dog.tongueOut(0); }
+  },
+  pet: {
+    enter(data) {
+      const d = this.dog; d.earsBack(1); d.eyesClose(0.55); d.wag(0.75, 8); d.sniffing(0);
+      if (!['sitWait', 'lie', 'sitCmd'].includes(data.back) && chance(0.6)) d.pose('sit');
+      this.say('쓰다듬어 주니 좋아해요'); this.stats.pet++;
+    },
+    update() {
+      const O = this.ctx.O; this.hold(O.pos); this.dog.lookAt(O.cam);
+      if (this.t > 2.3) { if (O.walking) return this.go('follow'); this.data.back === 'lie' ? this.go('lie') : this.go('sitWait', { dur: rand(8, 15) }); }
+    },
+    exit() { this.dog.earsBack(0); this.dog.eyesClose(0); }
+  }
+};
+Brain.prototype.finish = function () {
+  const st = this.st; this.N.sniff = Math.max(0, this.N.sniff - 0.55); this.stats.sniff++;
+  for (const s of this.scents) if (flatDist(s.p, st.spot) < 0.5) s.used = true;
+};
+
+
+/* ---------- 소리: 녹음 파일 없이 합성 (킁킁, 헥헥, 멍, 냠냠) ---------- */
+class Sfx {
+  constructor() { this.ctx = null; this.on = true; this.noise = null; }
+  init() {
+    if (this.ctx) { this.ctx.resume?.(); return; }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      this.ctx = new AC();
+      const len = this.ctx.sampleRate, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noise = buf;
+    } catch (e) { this.ctx = null; }
+  }
+  _out(pan, vol) {
+    const c = this.ctx, g = c.createGain(); g.gain.value = vol;
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); g.connect(p); p.connect(c.destination); }
+    else g.connect(c.destination);
+    return g;
+  }
+  _burst(t, out, f, q, a, dur, peak) {
+    const c = this.ctx, s = c.createBufferSource(); s.buffer = this.noise;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0008, t + a + dur);
+    s.connect(bp); bp.connect(g); g.connect(out); s.start(t, Math.random() * 0.5); s.stop(t + a + dur + 0.05);
+  }
+  play(kind, pan = 0, vol = 1) {
+    if (!this.on || !this.ctx || this.ctx.state !== 'running') return;
+    const c = this.ctx, t = c.currentTime + 0.01, out = this._out(pan, vol);
+    if (kind === 'sniff') {
+      const n = 3 + (Math.random() * 3 | 0);
+      for (let i = 0; i < n; i++) this._burst(t + i * rand(0.085, 0.12), out, rand(2200, 3400), 1.4, 0.012, 0.05, 0.28);
+    } else if (kind === 'pant') {
+      this._burst(t, out, 1300, 0.9, 0.05, 0.12, 0.07); this._burst(t + 0.16, out, 1700, 0.9, 0.04, 0.1, 0.05);
+    } else if (kind === 'chew') {
+      for (let i = 0; i < 6; i++) this._burst(t + i * 0.3 + rand(0, 0.05), out, rand(900, 1500), 2, 0.005, 0.06, 0.2);
+    } else if (kind === 'bark') {
+      const pitch = this.pitch || 1;
+      for (let k = 0; k < 2; k++) {
+        const t0 = t + k * 0.24, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(760 * pitch, t0); o.frequency.exponentialRampToValueAtTime(430 * pitch, t0 + 0.11);
+        f.type = 'bandpass'; f.frequency.value = 1500 * pitch; f.Q.value = 1.6;
+        g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.32, t0 + 0.008); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+        o.connect(f); f.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.16);
+        this._burst(t0, out, 2400 * pitch, 1.1, 0.004, 0.06, 0.14);
+      }
+    }
+  }
+}
+
+
+/* ---------- 무대(렌더러·씬·조명) ---------- */
+const MOBILE = matchMedia('(pointer:coarse)').matches;
+const App = {
+  O: { pos: new V3(), fwd: new V3(0, 0, -1), vx: 0, vz: 0, speed: 0, walking: false, stillT: 0, walkT: 0, cam: new V3(), hand: new V3(), init: false },
+  breed: 'maltese', sex: 'm', name: '코코', phase: 'menu', mode: null, reticle: null,
+  dist: 0, walkTime: 0, sound: true, heightCm: 165
+};
+const _o1 = new V3(), _o2 = new V3(), _oq = new Q4();
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x000000, 0);
+renderer.xr.enabled = true;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.03, 200);
+camera.rotation.order = 'YXZ';
+const pmrem = new THREE.PMREMGenerator(renderer);
+const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = roomEnv; scene.environmentIntensity = 0.55;
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8f8272, 0.75); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff6ea, 2.2);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -0.75, right: 0.75, top: 0.75, bottom: -0.75, near: 0.1, far: 6 });
+sun.shadow.camera.layers.set(1); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.004;
+scene.add(sun, sun.target);
+const sunDir = new V3(0.45, 1, 0.38).normalize();
+
+const xrLight = new XREstimatedLight(renderer, true);
+xrLight.remove(xrLight.directionalLight);
+App.estimating = false;
+xrLight.addEventListener('estimationstart', () => {
+  App.estimating = true; scene.add(xrLight); hemi.intensity = 0.15;
+  if (xrLight.environment) { scene.environment = xrLight.environment; scene.environmentIntensity = 1; }
+});
+xrLight.addEventListener('estimationend', () => {
+  App.estimating = false; scene.remove(xrLight); hemi.intensity = 0.75;
+  scene.environment = roomEnv; scene.environmentIntensity = 0.55;
+});
+
+const terrain = new TerrainMap();
+const scanDots = new ScanDots(); scene.add(scanDots.mesh);
+const reticle = makeReticle(); scene.add(reticle);
+const leash = new Leash(1.8); scene.add(leash.mesh); leash.mesh.visible = false;
+const gshadow = new GroundShadow(); scene.add(gshadow.catcher, gshadow.blobG);
+const treat = makeTreat(); scene.add(treat);
+const ping = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.075, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+ping.renderOrder = 3; scene.add(ping); App.pingT = 0;
+const sfx = new Sfx();
+
+/* ---------- 주인(=휴대폰) 상태 갱신: 모든 모드 공통 ---------- */
+function updateOwner(dt, camPos, camQuat, floorY) {
+  const O = App.O;
+  O.cam.copy(camPos);
+  const f = _o1.set(0, 0, -1).applyQuaternion(camQuat), u = _o2.set(0, 1, 0).applyQuaternion(camQuat);
+  let fx = f.x, fz = f.z;
+  const fl = Math.hypot(fx, fz);
+  if (fl < 0.4) { const k = (0.4 - fl) / 0.4; fx = lerp(fx, u.x, k); fz = lerp(fz, u.z, k); }
+  const n = Math.hypot(fx, fz) || 1;
+  O.fwd.x = damp(O.fwd.x, fx / n, 5, dt); O.fwd.z = damp(O.fwd.z, fz / n, 5, dt); O.fwd.y = 0; O.fwd.normalize();
+  if (!O.init) { O.pos.set(camPos.x, floorY, camPos.z); O.vx = O.vz = 0; O.init = true; }
+  const vx = (camPos.x - O.pos.x) / dt, vz = (camPos.z - O.pos.z) / dt;
+  O.vx = damp(O.vx, vx, 3, dt); O.vz = damp(O.vz, vz, 3, dt);
+  O.pos.set(camPos.x, floorY, camPos.z);
+  O.speed = Math.hypot(O.vx, O.vz);
+  if (O.speed > 0.28) { O.walkT += dt; O.stillT = 0; if (O.walkT > 0.25) O.walking = true; }
+  else if (O.speed < 0.16) { O.stillT += dt; if (O.stillT > 0.5) { O.walking = false; O.walkT = 0; } }
+  if (App.phase === 'walk' && O.speed > 0.2) App.dist += O.speed * dt;
+  O.hand.copy(camPos).addScaledVector(O.fwd, 0.07); O.hand.y -= 0.42;
+}
+function resetOwner() { const O = App.O; O.init = false; O.walking = false; O.stillT = 0; O.walkT = 0; O.speed = 0; }
+
+/* ---------- 모드: 시작 화면 ---------- */
+class MenuMode {
+  enter() {
+    document.body.className = '';
+    scene.background = null; scene.fog = null;
+    terrain.reset(true, 0); scanDots.clear();
+    camera.fov = 28; this.ang = 0.6;
+    gshadow.catcher.visible = true; reticle.visible = false; leash.mesh.visible = false; treat.visible = false;
+    this.resize();
+  }
+  resize() {
+    const W = innerWidth, H = innerHeight;
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    if (W >= 900) camera.setViewOffset(W, H, 220, 0, W, H);
+    else camera.setViewOffset(W, H, 0, H * (H < 640 ? 0.25 : 0.19), W, H);
+  }
+  update(dt) {
+    this.ang += dt * 0.12;
+    const r = innerWidth >= 900 ? 1.45 : (innerHeight < 640 ? 2.3 : 2.0);
+    camera.position.set(Math.sin(this.ang) * r, 0.55, Math.cos(this.ang) * r);
+    camera.lookAt(0, 0.15, 0);
+    camera.updateMatrixWorld();
+    camera.getWorldQuaternion(_oq);
+    updateOwner(dt, camera.position, _oq, 0);
+  }
+  exit() { camera.clearViewOffset(); }
+}
+
+/* ---------- 모드: PC/카메라 없는 미리보기 (가상 공원) ---------- */
+function canvasTex(w, base, specks, fn) {
+  const c = document.createElement('canvas'); c.width = c.height = w;
+  const x = c.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, w, w);
+  for (let i = 0; i < specks; i++) fn(x, w);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+class PreviewMode {
+  constructor() {
+    const g = this.world = new THREE.Group();
+    const grass = canvasTex(256, '#6d9748', 2600, (x, w) => { x.fillStyle = pick(['#7fa955', '#5e8a3e', '#86b25c', '#557f37']); x.fillRect(Math.random() * w, Math.random() * w, 1.5, rand(2, 5)); });
+    grass.repeat.set(40, 40);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }));
+    ground.receiveShadow = true; g.add(ground);
+    const pathT = canvasTex(256, '#cdbd9f', 1800, (x, w) => { x.fillStyle = pick(['#bfae8f', '#dacbb0', '#b3a283']); x.fillRect(Math.random() * w, Math.random() * w, 2, 2); });
+    pathT.repeat.set(1, 30);
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 80).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: pathT, roughness: 0.95 }));
+    path.position.y = 0.002; path.receiveShadow = true; g.add(path);
+    this.obst = [];
+    const trunkM = new THREE.MeshStandardMaterial({ color: 0x6b4b33, roughness: 0.95 }), leafM = new THREE.MeshStandardMaterial({ color: 0x4f8a3a, roughness: 0.9, flatShading: true });
+    for (let z = -36; z <= 36; z += 4.5) for (const sx of [-1, 1]) {
+      const x = sx * rand(2.2, 3.2), zz = z + rand(-1, 1);
+      const t = new THREE.Group();
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 1.8, 10), trunkM); tr.position.y = 0.9;
+      const lf = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.9, 1.3), 1), leafM); lf.position.y = 2.3;
+      t.add(tr, lf); t.position.set(x, 0, zz); g.add(t); this.obst.push([x, zz, 0.2]);
+    }
+    const benchM = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.8 });
+    for (const z of [-7, 9]) {
+      const b = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 1.5), benchM); seat.position.y = 0.45;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 1.5), benchM); back.position.set(0.2, 0.7, 0);
+      for (const lz of [-0.65, 0.65]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.45, 0.05), new THREE.MeshStandardMaterial({ color: 0x333333 })); leg.position.set(0, 0.225, lz); b.add(leg); }
+      b.add(seat, back); b.position.set(1.75, 0, z); g.add(b); this.obst.push([1.75, z, 0.75]);
+    }
+    const poleM = new THREE.MeshStandardMaterial({ color: 0x2e3a40, metalness: 0.4, roughness: 0.5 });
+    for (const z of [-3, 15, -20]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3, 10), poleM); p.position.set(-1.55, 1.5, z); g.add(p); this.obst.push([-1.55, z, 0.1]);
+    }
+    this.keys = {}; this.pad = {};
+  }
+  enter() {
+    document.body.className = 'park';
+    scene.add(this.world);
+    scene.background = new THREE.Color(0xbfe0f2); scene.fog = new THREE.Fog(0xbfe0f2, 12, 55);
+    terrain.reset(true, 0); scanDots.clear();
+    for (const [x, z, r] of this.obst) terrain.markBlock(x, z, r);
+    terrain.dirty.length = 0;
+    gshadow.catcher.visible = false;
+    camera.fov = 62; this.resize();
+    this.p = new V3(0, 0, 4); this.yaw = 0; this.pitch = -0.68;
+    this._kd = e => { this.keys[e.code] = true; }; this._ku = e => { this.keys[e.code] = false; };
+    addEventListener('keydown', this._kd); addEventListener('keyup', this._ku);
+    const cv = $('#c'); let down = null;
+    this._pd = e => { down = { x: e.clientX, y: e.clientY, moved: 0 }; cv.setPointerCapture?.(e.pointerId); };
+    this._pm = e => { if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; down.moved += Math.abs(dx) + Math.abs(dy); down.x = e.clientX; down.y = e.clientY; this.yaw -= dx * 0.0045; this.pitch = clamp(this.pitch - dy * 0.0045, -1.25, 0.35); };
+    this._pu = e => { if (down && down.moved < 8) tapAt(e.clientX, e.clientY); down = null; };
+    cv.addEventListener('pointerdown', this._pd); cv.addEventListener('pointermove', this._pm); cv.addEventListener('pointerup', this._pu);
+    $('#pad').hidden = false; $('#hint').hidden = MOBILE;
+    for (const b of document.querySelectorAll('#pad button')) {
+      const k = b.dataset.k;
+      b.onpointerdown = e => { e.preventDefault(); this.pad[k] = true; };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = () => { this.pad[k] = false; };
+    }
+  }
+  resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+  update(dt) {
+    const K = this.keys, P = this.pad;
+    const turn = (K.KeyA || K.ArrowLeft || P.l ? 1 : 0) - (K.KeyD || K.ArrowRight || P.r ? 1 : 0);
+    const mv = (K.KeyW || K.ArrowUp || P.f ? 1 : 0) - (K.KeyS || K.ArrowDown || P.b ? 1 : 0);
+    this.yaw += turn * 1.6 * dt;
+    const spd = (K.ShiftLeft || K.ShiftRight) ? 2.3 : 1.2;
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const nx = this.p.x + fx * mv * spd * dt, nz = this.p.z + fz * mv * spd * dt;
+    if (!terrain.blocked(nx, nz) && Math.abs(nx) < 38 && Math.abs(nz) < 38) { this.p.x = nx; this.p.z = nz; }
+    camera.position.set(this.p.x, 1.3 + (mv ? Math.sin(performance.now() / 160) * 0.012 : 0), this.p.z);
+    camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    camera.updateMatrixWorld();
+    camera.getWorldQuaternion(_oq);
+    updateOwner(dt, camera.position, _oq, 0);
+  }
+  placeStart() { return new V3(this.p.x - Math.sin(this.yaw) * 1.3, 0, this.p.z - Math.cos(this.yaw) * 1.3); }
+  exit() {
+    scene.remove(this.world); scene.background = null; scene.fog = null;
+    removeEventListener('keydown', this._kd); removeEventListener('keyup', this._ku);
+    const cv = $('#c'); cv.removeEventListener('pointerdown', this._pd); cv.removeEventListener('pointermove', this._pm); cv.removeEventListener('pointerup', this._pu);
+    $('#pad').hidden = true; $('#hint').hidden = true; this.keys = {}; this.pad = {};
+  }
+}
+
+/* ---------- 모드: 아이폰용 카메라 모드 (자이로 + 걸음 감지) ---------- */
+const D2R = Math.PI / 180, ZEE = new V3(0, 0, 1), QX = new Q4(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+class CamMode {
+  start() { // 반드시 탭 핸들러 안에서 바로 호출 (iOS 권한)
+    const P = [];
+    try { if (window.DeviceOrientationEvent?.requestPermission) P.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
+    try { if (window.DeviceMotionEvent?.requestPermission) P.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
+    const cam = navigator.mediaDevices?.getUserMedia
+      ? navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+      : Promise.reject(new Error('카메라를 지원하지 않는 브라우저예요'));
+    return Promise.allSettled(P).then(() => cam).then(stream => { this.stream = stream; });
+  }
+  enter() {
+    document.body.className = 'cam';
+    const v = $('#cam'); v.srcObject = this.stream; v.play?.().catch(() => {});
+    v.onloadedmetadata = () => this.resize();
+    scene.background = null; scene.fog = null;
+    terrain.reset(true, 0); scanDots.clear();
+    gshadow.catcher.visible = true;
+    this.p = new V3(0, 0, 0); this.q = new Q4(); this.qT = new Q4(); this.ori = null; this.gotOri = false;
+    this.lp = 9.8; this.peak = false; this.lastStep = 0; this.stepSpd = 0; this.walkUntil = 0; this.spd = 0;
+    this.yawDrag = 0; this.pitchDrag = -0.6;
+    this._ori = e => { if (e.beta === null) return; this.ori = e; this.gotOri = true; };
+    this._mot = e => this.onMotion(e);
+    addEventListener('deviceorientation', this._ori); addEventListener('devicemotion', this._mot);
+    const cv = $('#c'); let down = null;
+    this._pd = e => { down = { x: e.clientX, y: e.clientY, moved: 0 }; };
+    this._pm = e => { if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; down.moved += Math.abs(dx) + Math.abs(dy); down.x = e.clientX; down.y = e.clientY; if (!this.gotOri) { this.yawDrag -= dx * 0.005; this.pitchDrag = clamp(this.pitchDrag - dy * 0.005, -1.4, 0.4); } };
+    this._pu = e => { if (down && down.moved < 10) tapAt(e.clientX, e.clientY); down = null; };
+    cv.addEventListener('pointerdown', this._pd); cv.addEventListener('pointermove', this._pm); cv.addEventListener('pointerup', this._pu);
+    setTimeout(() => { if (!this.gotOri && App.mode === this) toast('기울기 센서를 못 쓰고 있어요. 화면을 드래그해서 방향을 바꿀 수 있어요'); }, 1800);
+    this.resize();
+    look.start();
+  }
+  resize() {
+    const v = $('#cam'), W = innerWidth, H = innerHeight;
+    let vw = v.videoWidth || 720, vh = v.videoHeight || 1280;
+    if ((W < H) !== (vw < vh)) [vw, vh] = [vh, vw];
+    const LONG = 66 * D2R, va = vw / vh, sa = W / H;
+    const vVert = vh >= vw ? LONG : 2 * Math.atan(Math.tan(LONG / 2) / va);
+    const vHorz = 2 * Math.atan(Math.tan(vVert / 2) * va);
+    const vert = va > sa ? vVert : 2 * Math.atan(Math.tan(vHorz / 2) / sa);
+    camera.fov = vert / D2R; camera.aspect = sa; camera.updateProjectionMatrix();
+    // 카메라 영상 해상도에 맞춰 렌더 해상도를 낮춰서 선명도 차이를 줄임
+    renderer.setPixelRatio(clamp(Math.max(vw, vh) / Math.max(W, H), 1, Math.min(devicePixelRatio, 2)));
+    renderer.setSize(W, H);
+  }
+  onMotion(e) {
+    const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
+    const m = Math.hypot(a.x, a.y, a.z);
+    this.lp = this.lp * 0.92 + m * 0.08;
+    const hp = m - this.lp, t = now();
+    if (!this.peak && hp > 1.15 && t - this.lastStep > 0.3) {
+      this.peak = true;
+      const iv = t - this.lastStep; this.lastStep = t;
+      const stepLen = 0.65 * App.heightCm / 170;
+      if (iv < 1.2) this.stepSpd = clamp(stepLen / iv, 0.5, 2.2);
+      else this.stepSpd = 0.9;
+      this.walkUntil = t + 0.85;
+    }
+    if (this.peak && hp < 0) this.peak = false;
+  }
+  update(dt) {
+    if (this.ori) {
+      const o = this.ori, sa = (screen.orientation?.angle ?? window.orientation ?? 0) * D2R;
+      const eu = new THREE.Euler(o.beta * D2R, (o.alpha || 0) * D2R, -(o.gamma || 0) * D2R, 'YXZ');
+      this.qT.setFromEuler(eu).multiply(QX).multiply(_oq.setFromAxisAngle(ZEE, -sa));
+      this.q.slerp(this.qT, 1 - Math.exp(-22 * dt));
+    } else {
+      this.q.setFromEuler(new THREE.Euler(this.pitchDrag, this.yawDrag, 0, 'YXZ'));
+    }
+    this.spd = damp(this.spd, now() < this.walkUntil ? this.stepSpd : 0, 4, dt);
+    const f = _o1.set(0, 0, -1).applyQuaternion(this.q); f.y = 0;
+    if (f.lengthSq() < 0.05) f.set(0, 1, 0).applyQuaternion(this.q).setY(0);
+    f.normalize();
+    this.p.addScaledVector(f, this.spd * dt);
+    camera.position.set(this.p.x, App.heightCm * 0.0075, this.p.z);
+    camera.quaternion.copy(this.q);
+    camera.updateMatrixWorld();
+    updateOwner(dt, camera.position, this.q, 0);
+    if (App.phase === 'place') {
+      const dir = _o2.set(0, 0, -1).applyQuaternion(this.q);
+      if (dir.y < -0.08) {
+        const t = camera.position.y / -dir.y;
+        App.reticle = t < 5 ? new V3(camera.position.x + dir.x * t, 0, camera.position.z + dir.z * t) : null;
+      } else App.reticle = null;
+    }
+  }
+  exit() {
+    removeEventListener('deviceorientation', this._ori); removeEventListener('devicemotion', this._mot);
+    const cv = $('#c'); cv.removeEventListener('pointerdown', this._pd); cv.removeEventListener('pointermove', this._pm); cv.removeEventListener('pointerup', this._pu);
+    this.stream?.getTracks().forEach(t => t.stop()); $('#cam').srcObject = null;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+    look.stop();
+  }
+}
+
+/* ---------- 모드: 안드로이드 WebXR AR (진짜 지형 인식) ---------- */
+class ARMode {
+  async start() {
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'],
+      optionalFeatures: ['dom-overlay', 'light-estimation', 'camera-access'],
+      domOverlay: { root: $('#overlay') }
+    });
+    this.session = session;
+    renderer.xr.setReferenceSpaceType('local');
+    renderer.xr.setFramebufferScaleFactor(0.8); // 카메라 영상만큼 살짝 부드럽게 + 성능
+    await renderer.xr.setSession(session);
+    this.ref = renderer.xr.getReferenceSpace();
+    const viewer = await session.requestReferenceSpace('viewer');
+    // 화면 여러 방향으로 광선을 쏴서 넓게 스캔
+    const rays = [[0, 0, -1], [0, -0.35, -1], [-0.3, -0.2, -1], [0.3, -0.2, -1], [-0.22, 0.14, -1], [0.22, 0.14, -1], [0, -0.7, -1], [-0.45, -0.45, -1], [0.45, -0.45, -1]];
+    this.sources = [];
+    for (const [x, y, z] of rays) {
+      try {
+        const offsetRay = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x, y, z, w: 0 });
+        this.sources.push(await session.requestHitTestSource({ space: viewer, offsetRay }));
+      } catch (e) { if (!this.sources.length && x === 0 && y === 0) this.sources.push(await session.requestHitTestSource({ space: viewer })); }
+    }
+    session.addEventListener('select', e => this.onSelect(e));
+    session.addEventListener('end', () => onSessionEnd());
+  }
+  enter() {
+    document.body.className = 'ar';
+    scene.background = null; scene.fog = null;
+    terrain.reset(false, null); scanDots.clear(); scanDots.mat.opacity = 0.75;
+    gshadow.catcher.visible = true;
+    this.camPos = new V3(); this.camQ = new Q4(); this._p = new V3(); this._q = new Q4(); this._n = new V3();
+    for (const el of document.querySelectorAll('#overlay button, #overlay input, #overlay label'))
+      el.addEventListener('beforexrselect', e => e.preventDefault());
+    look.start();
+  }
+  resize() {}
+  update(dt, frame) {
+    if (!frame || !this.ref) return;
+    const pose = frame.getViewerPose(this.ref); if (!pose) return;
+    const t = pose.transform;
+    this.camPos.set(t.position.x, t.position.y, t.position.z);
+    this.camQ.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
+    let center = null;
+    for (let i = 0; i < this.sources.length; i++) {
+      const res = frame.getHitTestResults(this.sources[i]); if (!res.length) continue;
+      const hp = res[0].getPose(this.ref); if (!hp) continue;
+      const P = hp.transform.position, Oq = hp.transform.orientation;
+      this._p.set(P.x, P.y, P.z);
+      const ny = this._n.set(0, 1, 0).applyQuaternion(this._q.set(Oq.x, Oq.y, Oq.z, Oq.w)).y;
+      terrain.addHit(this._p, ny, this.camPos.y);
+      if (i === 0 && ny > 0.85 && terrain.floorY !== null && Math.abs(P.y - terrain.floorY) < 0.1) center = this._p.clone();
+    }
+    App.reticle = center;
+    updateOwner(dt, this.camPos, this.camQ, terrain.floorY ?? this.camPos.y - 1.3);
+    if (App.estimating) {
+      const dl = xrLight.directionalLight;
+      if (dl.position.lengthSq() > 0.01 && dl.position.y > 0.15) sunDir.copy(dl.position).normalize();
+      sun.color.copy(dl.color); sun.intensity = clamp(dl.intensity, 0.4, 4);
+    }
+  }
+  onSelect(e) {
+    const pose = e.frame.getPose(e.inputSource.targetRaySpace, this.ref); if (!pose) return;
+    const t = pose.transform;
+    const o = new V3(t.position.x, t.position.y, t.position.z);
+    const d = new V3(0, 0, -1).applyQuaternion(new Q4(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w));
+    onTapRay(new THREE.Ray(o, d));
+  }
+  exit() {
+    const s = this.session; this.session = null;
+    if (s) s.end().catch(() => {});
+    this.sources = [];
+    sunDir.set(0.45, 1, 0.38).normalize();
+    look.stop();
+  }
+}
+
+
+/* ---------- 카메라 영상 분석 → 조명·색온도·노출·그림자·질감 맞춤 ----------
+   아이폰 카메라 모드: <video>를 작은 캔버스로 줄여 분석
+   안드로이드 AR: WebXR 'camera-access'로 카메라 텍스처를 32×24로 줄여 분석
+                (+ ARCore 조명 추정이 켜지면 빛 방향·색·반사는 ARCore 값을 우선) */
+const SRGB2LIN = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+
+class XRCamSampler {
+  constructor(r) { this.r = r; this.gl = r.getContext(); this.W = 32; this.H = 24; this.ready = false; this.buf = new Uint8Array(this.W * this.H * 4); this.binding = null; this.failed = false; }
+  _init() {
+    const gl = this.gl;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+out vec2 uv; void main(){ vec2 q = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = q; gl_Position = vec4(q * 2.0 - 1.0, 0.0, 1.0); }`));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float; uniform sampler2D t; in vec2 uv; out vec4 o; void main(){ o = texture(t, uv); }`));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { this.failed = true; return; }
+    this.prog = p; this.loc = gl.getUniformLocation(p, 't');
+    this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.W, this.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    this.fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0);
+    this.vao = gl.createVertexArray();
+    this.ready = true;
+  }
+  // 반드시 렌더가 끝난 뒤, 같은 XR 프레임 안에서 호출
+  sample(session, frame, ref) {
+    if (this.failed || typeof XRWebGLBinding === 'undefined') return null;
+    try {
+      const pose = frame.getViewerPose(ref); const view = pose?.views[0];
+      if (!view || !view.camera) return null;
+      if (!this.binding) this.binding = new XRWebGLBinding(session, this.gl);
+      const camTex = this.binding.getCameraImage(view.camera); if (!camTex) return null;
+      if (!this.ready) this._init(); if (this.failed) return null;
+      const gl = this.gl;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, this.W, this.H);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
+      gl.useProgram(this.prog); gl.bindVertexArray(this.vao);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex); gl.uniform1i(this.loc, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.UNSIGNED_BYTE, this.buf);
+      gl.bindVertexArray(null);
+      this.r.resetState();
+      return this.buf;
+    } catch (e) { this.failed = true; this.r.resetState(); return null; }
+  }
+}
+
+class SceneLook {
+  constructor() {
+    this.cv = document.createElement('canvas'); this.cv.width = 36; this.cv.height = 48;
+    this.cx = this.cv.getContext('2d', { willReadFrequently: true });
+    this.xr = new XRCamSampler(renderer);
+    this.reset();
+  }
+  reset() {
+    const mk = () => ({ lum: 0.45, contrast: 0.16, illum: new THREE.Color(1, 1, 1), avg: new THREE.Color(0.22, 0.22, 0.22), top: new THREE.Color(0.7, 0.72, 0.75), ground: new THREE.Color(0.25, 0.23, 0.21), avgS: new THREE.Color(0.5, 0.5, 0.5) });
+    this.cur = mk(); this.tgt = mk(); this.has = false; this.timer = 0; this.cct = 0; this.active = false;
+    GRADE.u.uGrain.value = 0; GRADE.u.uSat.value = 1; GRADE.u.uLift.value = 0;
+    hemi.color.set(0xffffff); hemi.groundColor.set(0x8f8272); hemi.intensity = 0.75;
+    sun.color.set(0xfff6ea); sun.intensity = 2.2; renderer.toneMappingExposure = 1;
+    if (!App.estimating) { scene.environment = roomEnv; scene.environmentIntensity = 0.55; }
+    gshadow.catcher.material.opacity = 0.32; gshadow.catcher.material.color.set(0x000000); gshadow.blobMat.color.set(0x000000);
+  }
+  /* 픽셀 통계: 노출(밝기), 대비, 조명색(밝고 무채색에 가까운 픽셀), 위/아래 영역색 */
+  analyze(px, w, h, topFirst) {
+    let n = 0, sr = 0, sg = 0, sb = 0, sl = 0, sl2 = 0;
+    const T = [0, 0, 0, 0], G = [0, 0, 0, 0], cand = [];
+    for (let y = 0; y < h; y++) {
+      const row = topFirst ? y : h - 1 - y;
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, R = px[i], Gg = px[i + 1], B = px[i + 2];
+        const r = SRGB2LIN[R], g = SRGB2LIN[Gg], b = SRGB2LIN[B];
+        const ls = (0.2126 * R + 0.7152 * Gg + 0.0722 * B) / 255; // 화면 밝기(감마)
+        sr += r; sg += g; sb += b; sl += ls; sl2 += ls * ls; n++;
+        if (row < h / 3) { T[0] += r; T[1] += g; T[2] += b; T[3]++; }
+        else if (row >= h * 2 / 3) { G[0] += r; G[1] += g; G[2] += b; G[3]++; }
+        const mx = Math.max(R, Gg, B), mn = Math.min(R, Gg, B), sat = mx ? (mx - mn) / mx : 0;
+        if (mx < 250) cand.push([ls, r, g, b, sat]);
+      }
+    }
+    if (!n) return;
+    const t = this.tgt;
+    t.lum = sl / n; t.contrast = Math.sqrt(Math.max(0, sl2 / n - t.lum * t.lum));
+    t.avg.setRGB(sr / n, sg / n, sb / n);
+    if (T[3]) t.top.setRGB(T[0] / T[3], T[1] / T[3], T[2] / T[3]);
+    if (G[3]) t.ground.setRGB(G[0] / G[3], G[1] / G[3], G[2] / G[3]);
+    cand.sort((a, b) => b[0] - a[0]);
+    const top = cand.slice(0, Math.max(6, cand.length * 0.15 | 0));
+    let neutral = top.filter(c => c[4] < 0.4); if (neutral.length < 4) neutral = top;
+    let ir = 0, ig = 0, ib = 0; for (const c of neutral) { ir += c[1]; ig += c[2]; ib += c[3]; }
+    const il = 0.2126 * ir + 0.7152 * ig + 0.0722 * ib || 1;
+    t.illum.setRGB(ir / il, ig / il, ib / il).lerp(new THREE.Color(1, 1, 1), 0.3);
+    this.has = true;
+  }
+  sampleVideo(v) {
+    if (!v.videoWidth) return;
+    const portrait = innerHeight >= innerWidth;
+    const w = portrait ? 36 : 48, h = portrait ? 48 : 36;
+    if (this.cv.width !== w) { this.cv.width = w; this.cv.height = h; }
+    try { this.cx.drawImage(v, 0, 0, w, h); this.analyze(this.cx.getImageData(0, 0, w, h).data, w, h, true); } catch (e) {}
+  }
+  /* 렌더 후 호출: 주기적으로 카메라 영상 채취 */
+  sample(dt, frame) {
+    if (!this.active) return;
+    this.timer -= dt; if (this.timer > 0) return; this.timer = 0.3;
+    const m = App.mode;
+    if (m instanceof CamMode) this.sampleVideo($('#cam'));
+    else if (m instanceof ARMode && frame && m.session) {
+      const px = this.xr.sample(m.session, frame, m.ref);
+      if (px) this.analyze(px, this.xr.W, this.xr.H, false);
+    }
+  }
+  /* 렌더 전 호출: 부드럽게 따라가며 조명/그레이딩 적용 */
+  apply(dt) {
+    if (!this.active) return;
+    const c = this.cur, t = this.tgt, k = 1 - Math.exp(-1.6 * dt);
+    c.lum = lerp(c.lum, t.lum, k); c.contrast = lerp(c.contrast, t.contrast, k);
+    for (const key of ['illum', 'avg', 'top', 'ground']) c[key].lerp(t[key], k);
+    const expo = clamp(Math.pow(c.lum / 0.45, 0.9), 0.3, 1.3);
+    const isCam = App.mode instanceof CamMode;
+    if (App.estimating) {
+      // ARCore가 빛 방향·색·주변광·반사를 줌 → 그림자 진하기만 직사광/주변광 비율로
+      const sh = xrLight.lightProbe.sh.coefficients[0];
+      const amb = 0.2126 * sh.x + 0.7152 * sh.y + 0.0722 * sh.z;
+      const ratio = sun.intensity / (sun.intensity + amb * 3 + 1e-3);
+      gshadow.catcher.material.opacity = clamp(0.12 + ratio * 0.45, 0.12, 0.55);
+      this.cct = cctOf(sun.color);
+    } else if (this.has) {
+      sun.color.copy(c.illum);
+      const direct = clamp(0.55 + c.contrast * 2.4, 0.6, 1.35);
+      sun.intensity = 2.0 * expo * direct;
+      hemi.color.copy(c.illum).lerp(isCam ? c.top : c.illum, 0.35);
+      hemi.groundColor.copy(isCam ? c.ground : c.avg).multiplyScalar(1.6);
+      hemi.intensity = 0.85 * expo;
+      scene.environmentIntensity = 0.45 * expo;
+      gshadow.catcher.material.opacity = clamp(0.16 + c.contrast * 1.2, 0.16, 0.5);
+      this.cct = cctOf(c.illum);
+    }
+    // 그림자는 완전 검정이 아니라 바닥색을 띤 어두운 색
+    const shade = (isCam ? c.ground : c.avg).clone().multiplyScalar(0.25);
+    gshadow.catcher.material.color.copy(shade); gshadow.blobMat.color.copy(shade).multiplyScalar(0.6);
+    // 폰 카메라 질감
+    const lum = c.lum;
+    GRADE.u.uGrain.value = this.has ? clamp(0.014 + (0.5 - lum) * 0.06, 0.01, 0.05) : 0.012;
+    GRADE.u.uSat.value = clamp(0.8 + lum * 0.4, 0.82, 1.0);
+    GRADE.u.uLift.value = clamp(0.02 + (0.45 - lum) * 0.05, 0.012, 0.05);
+    const a = c.avg; GRADE.u.uLiftCol.value.setRGB(a.r, a.g, a.b, THREE.LinearSRGBColorSpace).convertLinearToSRGB();
+    GRADE.u.uSeed.value = Math.random() * 1000;
+  }
+  start() { this.reset(); this.active = true; }
+  stop() { this.active = false; this.reset(); }
+}
+/* 상관 색온도(K) — McCamy 근사 */
+function cctOf(col) {
+  const r = col.r, g = col.g, b = col.b;
+  const X = 0.4124 * r + 0.3576 * g + 0.1805 * b, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
+  const s = X + Y + Z; if (s <= 0) return 6500;
+  const x = X / s, y = Y / s, n = (x - 0.332) / (0.1858 - y);
+  return clamp(449 * n ** 3 + 3525 * n ** 2 + 6823.3 * n + 5520.33, 1800, 12000);
+}
+const look = new SceneLook();
+
+
+/* ---------- 강아지 생성 ---------- */
+const SHELLS = MOBILE ? 14 : 18;
+const _a1 = new V3(), _a2 = new V3();
+let dog = null, brain = null;
+const ctx = {
+  O: App.O, terrain, leash,
+  sfx: (kind, d) => playAt(kind, d),
+  haptic: p => { try { navigator.vibrate?.(p); } catch (e) {} },
+  toast: s => toast(s),
+  eatTreat: () => { treat.visible = false; }
+};
+function buildDog(initial) {
+  if (dog) dog.dispose();
+  dog = new Dog(App.breed, App.sex, SHELLS);
+  dog.root.traverse(o => { o.frustumCulled = false; });
+  scene.add(dog.root);
+  ctx.name = App.name;
+  brain = new Brain(dog, { ...ctx, initial });
+  sfx.pitch = BREEDS[App.breed].temper.bark;
+}
+function playAt(kind, d) {
+  if (!App.sound) return;
+  d.headWorld(_a1);
+  const v = _a1.sub(App.O.cam), dist = v.length();
+  const right = _a2.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  sfx.play(kind, v.normalize().dot(right) * 0.8, clamp(0.9 / (dist + 0.25), 0.15, 1.3));
+}
+
+/* ---------- 모드 전환 ---------- */
+function setMode(m) {
+  if (App.mode?.exit) App.mode.exit();
+  App.mode = m; resetOwner();
+  m.enter();
+}
+function showHome() {
+  $('#home').hidden = false; $('#overlay').hidden = true;
+  App.phase = 'menu';
+  setMode(new MenuMode());
+  buildDog('menu');
+  dog.teleport(new V3(0, 0, 0), 0.5);
+}
+function enterWalkUI() {
+  $('#home').hidden = true; $('#overlay').hidden = false;
+  $('#summary').hidden = true; $('#stName').textContent = App.name;
+  $('#dock').hidden = true; $('#heightCtl').hidden = true; $('#btnPlace').hidden = true;
+}
+async function startAR() {
+  sfx.init();
+  const m = new ARMode();
+  enterWalkUI();
+  try { await m.start(); }
+  catch (e) { toast('AR을 시작하지 못했어요: ' + (e.message || e)); showHome(); return; }
+  setMode(m); buildDog('ghost'); dog.root.visible = false;
+  App.phase = 'scan'; $('#guide').hidden = false; $('#guideBarWrap').hidden = false;
+}
+function startCamera() {
+  sfx.init();
+  const m = new CamMode();
+  const p = m.start(); // 권한 요청은 탭 직후 동기적으로
+  enterWalkUI();
+  setText('#stText', '카메라를 켜는 중…');
+  p.then(() => {
+    setMode(m); buildDog('ghost'); dog.root.visible = false;
+    App.phase = 'place'; $('#guide').hidden = false; $('#guideBarWrap').hidden = true; $('#heightCtl').hidden = false;
+  }).catch(e => { toast('카메라를 켤 수 없어요. 미리보기로 열게요 (' + (e.message || e.name || e) + ')'); startPreview(); });
+}
+function startPreview() {
+  sfx.init();
+  enterWalkUI();
+  const m = new PreviewMode();
+  setMode(m); buildDog('follow');
+  $('#guide').hidden = true;
+  placeDog(m.placeStart());
+}
+function onSessionEnd() {
+  if (App.mode instanceof ARMode && App.mode.session) { App.mode.session = null; showHome(); }
+}
+
+/* ---------- 배치 / 탭 ---------- */
+function placeDog(p) {
+  const O = App.O;
+  dog.root.visible = true;
+  dog.teleport(p, Math.atan2(O.pos.x - p.x, O.pos.z - p.z));
+  brain.go('shake');
+  dog.root.updateMatrixWorld(true);
+  dog.collarWorld(_a1); leash.reset(O.hand, _a1); leash.mesh.visible = true;
+  App.phase = 'walk'; App.walkTime = 0; App.dist = 0;
+  reticle.visible = false; $('#guide').hidden = true; $('#dock').hidden = false;
+  scanDots.mat.opacity = 0.16;
+  toast(`${App.name}와 산책 시작! 천천히 걸어 보세요`);
+}
+const raycaster = new THREE.Raycaster(); raycaster.layers.set(1);
+function tapAt(x, y) {
+  raycaster.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+  onTapRay(raycaster.ray.clone());
+}
+function onTapRay(ray) {
+  if (App.phase === 'place') { if (App.reticle) placeDog(App.reticle.clone()); return; }
+  if (App.phase !== 'walk') return;
+  raycaster.ray.copy(ray);
+  if (raycaster.intersectObjects(dog.proxies, false).length) { brain.command('pet'); return; }
+  const fy = terrain.floorY ?? 0;
+  if (Math.abs(ray.direction.y) < 1e-3) return;
+  const t = (fy - ray.origin.y) / ray.direction.y; if (t <= 0 || t > 8) return;
+  const p = ray.origin.clone().addScaledVector(ray.direction, t); p.y = terrain.heightAt(p.x, p.z);
+  if (terrain.blocked(p.x, p.z)) return;
+  const reach = brain.reach() + 0.25;
+  if (flatDist(p, App.O.pos) > reach) { toast('리드줄이 거기까지 닿지 않아요'); return; }
+  ping.position.copy(p).y += 0.004; App.pingT = 0.7;
+  brain.command('goto', { p });
+}
+
+/* ---------- UI ---------- */
+function setText(s, t) { const el = $(s); if (el && el.textContent !== t) el.textContent = t; }
+let toastT = 0;
+function toast(s) { const el = $('#toast'); el.textContent = s; el.classList.add('on'); toastT = 3.2; }
+function fmtTime(s) { s = Math.floor(s); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
+function fmtDist(m) { return m < 1000 ? Math.round(m) + 'm' : (m / 1000).toFixed(2) + 'km'; }
+
+function renderBreeds() {
+  $('#breeds').innerHTML = BREED_KEYS.map(k => {
+    const B = BREEDS[k];
+    return `<button class="breed" data-k="${k}" aria-pressed="${k === App.breed}"><b>${B.name}</b><small>${B.size.replace('어깨높이 ', '키 ')}<br>${B.weight}</small></button>`;
+  }).join('');
+  const B = BREEDS[App.breed];
+  $('#blurb').textContent = `${B.blurb} · 실제 ${B.size}`;
+}
+$('#breeds').addEventListener('click', e => {
+  const b = e.target.closest('.breed'); if (!b) return;
+  App.breed = b.dataset.k; renderBreeds(); buildDog('menu'); dog.teleport(new V3(0, 0, 0), 0.5);
+});
+$('#sex').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  App.sex = b.dataset.v;
+  for (const x of document.querySelectorAll('#sex button')) x.setAttribute('aria-pressed', x === b);
+  if (dog) dog.sex = App.sex;
+});
+$('#dogName').addEventListener('input', e => { App.name = e.target.value.trim() || '코코'; });
+$('#height').addEventListener('input', e => { App.heightCm = +e.target.value; setText('#heightVal', App.heightCm + 'cm'); });
+$('#btnPreview').onclick = () => startPreview();
+$('#btnPlace').onclick = () => { if (App.reticle) placeDog(App.reticle.clone()); };
+for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => {
+  const c = b.dataset.cmd;
+  if (App.phase !== 'walk') return;
+  if (c === 'treat') {
+    const O = App.O, p = O.pos.clone().addScaledVector(O.fwd, 0.8);
+    if (terrain.blocked(p.x, p.z)) { toast('간식을 놓을 자리가 없어요'); return; }
+    p.y = terrain.heightAt(p.x, p.z); treat.position.copy(p); treat.rotation.y = rand(0, 3); treat.visible = true;
+    brain.command('treat', { p });
+  } else brain.command(c);
+};
+$('#btnSound').onclick = () => { App.sound = !App.sound; sfx.on = App.sound; $('#snd').style.opacity = App.sound ? 1 : 0.15; if (App.sound) sfx.init(); };
+$('#btnEnd').onclick = () => {
+  const s = brain.stats;
+  setText('#sTime', fmtTime(App.walkTime)); setText('#sDist', fmtDist(App.dist));
+  setText('#sSniff', String(s.sniff)); setText('#sMark', String(s.mark)); setText('#sTreat', String(s.treat)); setText('#sPet', String(s.pet));
+  const B = BREEDS[App.breed];
+  setText('#sumLine', `${B.name} ${App.name}와 ${Math.max(1, Math.round(App.walkTime / 60))}분 동안 함께 걸었어요.`);
+  $('#summary').hidden = false; App.phase = 'summary';
+};
+$('#btnResume').onclick = () => { $('#summary').hidden = true; App.phase = 'walk'; };
+$('#btnHome').onclick = () => { if (App.mode instanceof ARMode) App.mode.exit(); showHome(); };
+
+/* 기기 지원 확인 */
+async function detectSupport() {
+  let ar = false;
+  try { ar = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) {}
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const hasCam = !!navigator.mediaDevices?.getUserMedia;
+  const btn = $('#btnStart');
+  let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+  const force = location.hash === '#camera'; // PC 웹캠으로 카메라 모드 시험: 주소 끝에 #camera
+  if (framed) {
+    $('#support').innerHTML = '<b>지금은 미리보기 창이라 카메라를 쓸 수 없어요.</b> GitHub Pages에 올린 주소를 휴대폰 브라우저로 열면 AR로 실행돼요.';
+    btn.textContent = '가상 공원에서 산책'; btn.onclick = () => startPreview(); $('#btnPreview').hidden = true;
+  } else if (ar) {
+    $('#support').innerHTML = '<b>이 기기는 AR을 지원해요.</b> 바닥을 스캔해서 실제 크기로 강아지를 놓아요.';
+    btn.textContent = 'AR 산책 시작'; btn.onclick = () => startAR();
+  } else if (hasCam && (MOBILE || ios || force)) {
+    $('#support').innerHTML = ios
+      ? '<b>아이폰은 카메라 모드로 실행돼요.</b> 아이폰 브라우저가 아직 WebXR AR을 지원하지 않아서, 자이로와 걸음 감지로 바닥을 추정해요. 크기는 내 키로 맞춰요.'
+      : force ? '<b>카메라 시험 모드예요.</b> 이 컴퓨터의 웹캠으로 카메라 모드를 실행해요.'
+      : '<b>이 기기는 WebXR AR을 지원하지 않아요.</b> 카메라 모드로 바닥을 추정해서 실행해요.';
+    btn.textContent = '카메라로 산책 시작'; btn.onclick = () => startCamera();
+  } else {
+    $('#support').innerHTML = '<b>카메라 AR은 휴대폰에서 열어 주세요.</b> 안드로이드 Chrome은 진짜 AR, 아이폰은 카메라 모드로 실행돼요. 여기서는 가상 공원 미리보기만 할 수 있어요.';
+    btn.textContent = '가상 공원에서 산책'; btn.onclick = () => startPreview();
+    $('#btnPreview').hidden = true;
+  }
+}
+
+/* ---------- 메인 루프 ---------- */
+let lastT = 0, hudT = 0, breathN = 0;
+const env = { terrainH: (x, z) => terrain.heightAt(x, z) };
+function loop(time, frame) {
+  const t = time / 1000; let dt = lastT ? t - lastT : 0.016; lastT = t; dt = clamp(dt, 0.001, 0.05);
+  App.mode.update(dt, frame);
+  const O = App.O, ph = App.phase;
+
+  if (ph === 'scan' || ph === 'place') {
+    if (ph === 'scan') {
+      const a = terrain.area;
+      $('#guideBar').style.width = Math.min(100, a / 0.6 * 100) + '%';
+      setText('#guideText', terrain.floorY === null ? '휴대폰을 바닥 쪽으로 향하고 천천히 좌우로 움직여 주세요' : '바닥을 찾았어요! 조금 더 넓게 비춰 주세요');
+      setText('#stText', '지형 스캔 중');
+      if (a >= 0.6 && App.reticle) { App.phase = 'place'; }
+    }
+    if (App.phase === 'place') {
+      const B = BREEDS[App.breed];
+      setText('#guideText', App.reticle ? `원 위에 ${App.name}가 실제 크기(${B.size})로 보여요. 탭해서 놓아 주세요` : '바닥을 비춰 주세요');
+      setText('#stText', '놓을 곳 고르는 중');
+      $('#btnPlace').hidden = !App.reticle;
+      reticle.visible = !!App.reticle;
+      dog.root.visible = !!App.reticle;
+      if (App.reticle) {
+        reticle.position.copy(App.reticle); reticle.position.y += 0.002;
+        reticle.userData.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.06);
+        dog.pos.copy(App.reticle); dog.yaw = Math.atan2(O.pos.x - dog.pos.x, O.pos.z - dog.pos.z);
+        dog.vel.set(0, 0, 0); dog.yawRate = 0;
+        dog.pose('sit'); dog.lookAt(O.cam); dog.wag(0.45, 5);
+      }
+    }
+  } else if (ph === 'walk' || ph === 'menu') {
+    brain.update(dt);
+  }
+  dog.update(dt, env);
+
+  if (ph === 'walk' || ph === 'summary') {
+    if (ph === 'walk') App.walkTime += dt;
+    dog.collarWorld(_a1);
+    leash.update(dt, O.hand, _a1, env.terrainH);
+    // 헥헥 소리
+    if (dog.A.pant > 0.35) { const n = Math.floor(dog.A.breath / (Math.PI * 2)); if (n !== breathN) { breathN = n; if (n % 2 === 0) playAt('pant', dog); } }
+  }
+  const gy = terrain.heightAt(dog.pos.x, dog.pos.z);
+  gshadow.update(dog, gy, dog.A.W.lie + dog.A.W.sit * 0.4);
+  gshadow.blobG.visible = dog.root.visible;
+  sun.target.position.copy(dog.pos); sun.position.copy(dog.pos).addScaledVector(sunDir, 3);
+  scanDots.sync(terrain);
+  if (App.pingT > 0) { App.pingT -= dt; const k = 1 - App.pingT / 0.7; ping.scale.setScalar(1 + k * 1.5); ping.material.opacity = (1 - k) * 0.9; }
+  look.apply(dt);
+  renderer.render(scene, camera);
+  look.sample(dt, frame);
+
+  hudT -= dt; toastT -= dt;
+  if (toastT < 0) $('#toast').classList.remove('on');
+  if (hudT < 0 && ph !== 'menu') {
+    hudT = 0.2;
+    if (ph === 'walk') setText('#stText', brain.label);
+    setText('#stTime', fmtTime(App.walkTime)); setText('#stDist', fmtDist(App.dist));
+    setText('#stLight', look.active && look.cct ? `조명 ${Math.round(look.cct / 100) * 100}K` : '');
+  }
+}
+
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); App.mode?.resize?.(); });
+renderBreeds();
+showHome();
+detectSupport();
+renderer.setAnimationLoop(loop);
+window.__app = { startCamera, look, GRADE, App, get dog() { return dog; }, get brain() { return brain; }, terrain, camera, renderer, loop, leash };
+
+</script>
+</body>
+</html>
